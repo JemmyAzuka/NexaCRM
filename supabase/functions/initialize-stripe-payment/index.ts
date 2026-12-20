@@ -9,6 +9,8 @@ Deno.serve(async(req:Request)=>{
  const {data:auth,error:authError}=await admin.auth.getUser(token);if(authError||!auth.user)return json({error:"Your session is invalid."},401);
  const {data:profile}=await admin.from("profiles").select("workspace_id,role,is_active").eq("id",auth.user.id).maybeSingle();
  if(!profile?.workspace_id||!profile.is_active||!["admin","super_admin","accountant"].includes(profile.role))return json({error:"Only active finance users can start checkout."},403);
+ const {data:workspaceState}=await admin.from("workspaces").select("status").eq("id",profile.workspace_id).maybeSingle();
+ if(workspaceState?.status!=="active")return json({error:"This workspace is suspended. Contact NexaCRM support to restore access."},403);
  let body:{invoice_id?:string};try{body=await req.json()}catch{return json({error:"Invalid request."},400)}
  if(!body.invoice_id)return json({error:"Invoice is required."},400);
  const {data:connection,error:connError}=await admin.rpc("get_workspace_integration_secret",{p_workspace_id:profile.workspace_id,p_provider:"stripe"});
