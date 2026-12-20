@@ -32,6 +32,8 @@ Deno.serve(async (req: Request) => {
       !["admin", "super_admin"].includes(profile.role)) {
     return json({ error: "Only active workspace administrators can invite staff." }, 403);
   }
+  const { data: workspaceState } = await admin.from("workspaces").select("status").eq("id", profile.workspace_id).maybeSingle();
+  if (workspaceState?.status !== "active") return json({ error: "This workspace is suspended. Contact NexaCRM support to restore access." }, 403);
 
   let body: { email?: string; full_name?: string; role?: string };
   try { body = await req.json(); } catch { return json({ error: "Provide a valid invitation request." }, 400); }
