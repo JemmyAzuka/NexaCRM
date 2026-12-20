@@ -17,7 +17,12 @@ Deno.serve(async (req: Request) => {
   if (!token) return json({ error: "Authentication required" }, 401);
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL") || "";
-  const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+  const secretKeysRaw = Deno.env.get("SUPABASE_SECRET_KEYS") || "";
+  let serviceKey = "";
+  if (secretKeysRaw) {
+    try { serviceKey = JSON.parse(secretKeysRaw).default || ""; } catch { serviceKey = ""; }
+  }
+  if (!serviceKey) serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
   const allowlist = (Deno.env.get("NEXACRM_PLATFORM_ADMIN_EMAILS") || "")
     .split(",").map(email => email.trim().toLowerCase()).filter(Boolean);
   if (!supabaseUrl || !serviceKey) return json({ error: "Platform service is not configured" }, 503);
