@@ -7,10 +7,11 @@ import {
 } from "lucide-react";
 import { getSupabaseClient } from "@/lib/supabase";
 
-type Tab = "Overview" | "Customers" | "Pipeline" | "Tasks" | "Reports" | "Staff";
+type Tab = "Overview" | "Customers" | "Pipeline" | "Tasks" | "Invoices" | "Reports" | "Staff";
 type Profile = { id: string; workspace_id: string; full_name: string; role: string; is_active: boolean };
 type StaffMember = { id: string; full_name: string; role: string; is_active: boolean; created_at: string };
 type StaffInvitation = { id: string; email: string; role: string; invited_user_id: string | null; created_at: string; expires_at: string };
+type Invoice = { id: string; customer_id: string; invoice_number: string; amount: number; currency: string; status: string; due_date: string | null; created_at: string; customers: { name: string; company: string } | null };
 type Customer = { id: string; name: string; company: string; email: string | null; status: "active" | "prospect" | "inactive"; lifetime_value: number };
 type Lead = { id: string; contact_name: string; company: string; value: number; stage: "new" | "qualified" | "proposal" | "negotiation" | "won" | "lost" };
 type Task = { id: string; title: string; due_at: string | null; status: "open" | "in_progress" | "done" };
@@ -28,6 +29,10 @@ export default function Home() {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [staff, setStaff] = useState<StaffMember[]>([]);
   const [invitations, setInvitations] = useState<StaffInvitation[]>([]);
+  const [invoices, setInvoices] = useState<Invoice[]>([]);
+  const [paymentTotals, setPaymentTotals] = useState<Record<string, number>>({});
+  const [invoiceForm, setInvoiceForm] = useState({ customer_id: "", amount: "", due_date: "" });
+  const [paymentForm, setPaymentForm] = useState({ invoice_id: "", amount: "", reference: "" });
   const [inviteForm, setInviteForm] = useState({ name: "", email: "", role: "sales_agent" });
   const [tab, setTab] = useState<Tab>("Overview");
   const [loading, setLoading] = useState(true);
@@ -37,7 +42,7 @@ export default function Home() {
   const [authMode, setAuthMode] = useState<AuthMode>("signin");
   const [authForm, setAuthForm] = useState({ name: "", workspace: "", email: "", password: "" });
   const [query, setQuery] = useState("");
-  const [modal, setModal] = useState<"customer" | "lead" | "task" | "invite" | null>(null);
+  const [modal, setModal] = useState<"customer" | "lead" | "task" | "invite" | "invoice" | "payment" | null>(null);
   const [form, setForm] = useState({ name: "", company: "", email: "", value: "", title: "", due: "" });
 
   const loadWorkspace = useCallback(async (userId: string) => {
@@ -49,22 +54,28 @@ export default function Home() {
       setProfile(null); setLoading(false); return;
     }
     setProfile(p as Profile);
-    const [c, l, t, team, invites] = await Promise.all([
+    const [c, l, t, team, invites, invoiceRows, paymentRows] = await Promise.all([
       supabase.from("customers").select("id,name,company,email,status,lifetime_value").order("created_at", { ascending: false }),
       supabase.from("leads").select("id,contact_name,company,value,stage").order("created_at", { ascending: false }),
       supabase.from("tasks").select("id,title,due_at,status").order("created_at", { ascending: false }),
       supabase.from("profiles").select("id,full_name,role,is_active,created_at").eq("workspace_id", p.workspace_id).order("created_at", { ascending: true }),
       ["admin", "super_admin"].includes(p.role)
         ? supabase.from("workspace_invitations").select("id,email,role,invited_user_id,created_at,expires_at").eq("workspace_id", p.workspace_id).order("created_at", { ascending: false })
-        : Promise.resolve({ data: [], error: null })
+        : Promise.resolve({ data: [], error: null }),
+      supabase.from("invoices").select("id,customer_id,invoice_number,amount,currency,status,due_date,created_at,customers(name,company)").order("created_at", { ascending: false }),
+      supabase.from("payments").select("invoice_id,amount,status")
     ]);
-    const dataError = c.error || l.error || t.error || team.error || invites.error;
+    const dataError = c.error || l.error || t.error || team.error || invites.error || invoiceRows.error || paymentRows.error;
     if (dataError) setError(dataError.message);
     setCustomers((c.data || []) as Customer[]);
     setLeads((l.data || []) as Lead[]);
     setTasks((t.data || []) as Task[]);
     setStaff((team.data || []) as StaffMember[]);
     setInvitations((invites.data || []) as StaffInvitation[]);
+    setInvoices((invoiceRows.data || []) as unknown as Invoice[]);
+    const totals: Record<string, number> = {};
+    (paymentRows.data || []).filter((p: { invoice_id: string; amount: number; status: string }) => p.status === "paid").forEach((p: { invoice_id: string; amount: number }) => { totals[p.invoice_id] = (totals[p.invoice_id] || 0) + Number(p.amount); });
+    setPaymentTotals(totals);
     setLoading(false);
   }, [supabase]);
 
@@ -91,6 +102,7 @@ export default function Home() {
 
   const filtered = useMemo(() => customers.filter(c => (c.name + " " + c.company + " " + (c.email || "")).toLowerCase().includes(query.toLowerCase())), [customers, query]);
   const pipelineValue = leads.filter(l => !["won", "lost"].includes(l.stage)).reduce((sum, l) => sum + Number(l.value), 0);
+  const canManageFinance = ["admin", "super_admin", "accountant"].includes(profile?.role || "");
 
   async function authenticate(e: FormEvent) {
     e.preventDefault();
@@ -153,6 +165,35 @@ export default function Home() {
     else await loadWorkspace(user.id);
   }
 
+  async function createInvoice(e: FormEvent) {
+    e.preventDefault();
+    if (!supabase || !profile || !user || !canManageFinance) return;
+    setSaving(true); setError("");
+    const invoiceNumber = "NEX-" + new Date().toISOString().slice(0, 10).replaceAll("-", "") + "-" + Math.random().toString(36).slice(2, 6).toUpperCase();
+    const { error: invoiceError } = await supabase.from("invoices").insert({
+      workspace_id: profile.workspace_id, customer_id: invoiceForm.customer_id,
+      invoice_number: invoiceNumber, amount: Number(invoiceForm.amount), currency: "NGN",
+      status: "draft", due_date: invoiceForm.due_date || null
+    });
+    if (invoiceError) setError(invoiceError.message);
+    else { setNotice("Invoice created."); setModal(null); setInvoiceForm({ customer_id: "", amount: "", due_date: "" }); await loadWorkspace(user.id); }
+    setSaving(false);
+  }
+
+  async function recordPayment(e: FormEvent) {
+    e.preventDefault();
+    if (!supabase || !user || !canManageFinance) return;
+    setSaving(true); setError("");
+    const { data, error: paymentError } = await supabase.rpc("record_invoice_payment", {
+      target_invoice_id: paymentForm.invoice_id,
+      payment_amount: Number(paymentForm.amount),
+      payment_reference: paymentForm.reference.trim() || null
+    });
+    if (paymentError) setError(paymentError.message);
+    else { setNotice("Payment recorded successfully."); setModal(null); setPaymentForm({ invoice_id: "", amount: "", reference: "" }); await loadWorkspace(user.id); }
+    setSaving(false);
+  }
+
   async function saveRecord(e: FormEvent) {
     e.preventDefault();
     if (!supabase || !profile || !user) return;
@@ -201,7 +242,7 @@ export default function Home() {
   const nav: { name: Tab; icon: typeof LayoutDashboard }[] = [
     { name: "Overview", icon: LayoutDashboard }, { name: "Customers", icon: Users },
     { name: "Pipeline", icon: KanbanSquare }, { name: "Tasks", icon: CheckSquare },
-    { name: "Reports", icon: ChartNoAxesCombined },
+    { name: "Invoices", icon: CircleDollarSign }, { name: "Reports", icon: ChartNoAxesCombined },
     ...(profile && ["admin", "super_admin"].includes(profile.role) ? [{ name: "Staff" as Tab, icon: ShieldCheck }] : [])
   ];
 
@@ -219,6 +260,12 @@ export default function Home() {
       {tab === "Customers" && <><div className="toolbar"><input className="search" style={{ flex: 1 }} placeholder="Search customers…" value={query} onChange={e => setQuery(e.target.value)}/><button className="btn" onClick={() => setModal("customer")}><Plus size={15}/> Add customer</button></div><div className="page-card"><CustomerTable customers={filtered}/></div></>}
       {tab === "Pipeline" && <><div className="toolbar"><div className="eyebrow">Move deals through your sales stages.</div><button className="btn" style={{ marginLeft: "auto" }} onClick={() => setModal("lead")}><Plus size={15}/> Add lead</button></div><div className="pipeline">{stages.map(stage => <div className="stage" key={stage}><div className="stage-head">{nice(stage)}<span>{leads.filter(l => l.stage === stage).length}</span></div>{leads.filter(l => l.stage === stage).map(l => <div className="lead" key={l.id}><strong>{l.contact_name}</strong><small>{l.company}</small><p style={{ fontWeight: 700, margin: "10px 0" }}>{money(l.value)}</p><select aria-label={"Move " + l.contact_name} value={l.stage} onChange={e => moveLead(l.id, e.target.value as Lead["stage"])}>{stages.map(s => <option key={s} value={s}>{nice(s)}</option>)}</select></div>)}</div>)}</div></>}
       {tab === "Tasks" && <><div className="toolbar"><div className="eyebrow">Shared follow-ups for your team.</div><button className="btn" style={{ marginLeft: "auto" }} onClick={() => setModal("task")}><Plus size={15}/> Add task</button></div><div className="page-card"><TaskList tasks={tasks} toggle={toggleTask}/></div></>}
+      {tab === "Invoices" && <><div className="toolbar"><div className="eyebrow">Invoices and payments for your workspace.</div>{canManageFinance && <button className="btn" style={{ marginLeft: "auto" }} onClick={() => { setInvoiceForm({ customer_id: customers[0]?.id || "", amount: "", due_date: "" }); setModal("invoice"); }}><Plus size={15}/> Create invoice</button>}</div>
+        <section className="stats"><Stat label="Invoices" value={String(invoices.length)} foot="All workspace invoices"/><Stat label="Invoiced" value={money(invoices.reduce((sum, inv) => sum + Number(inv.amount), 0))} foot="Total invoice value"/><Stat label="Collected" value={money(Object.values(paymentTotals).reduce((a, b) => a + b, 0))} foot="Recorded payments"/><Stat label="Outstanding" value={money(invoices.filter(i => i.status !== "void").reduce((sum, inv) => sum + Math.max(0, Number(inv.amount) - (paymentTotals[inv.id] || 0)), 0))} foot="Remaining balances"/></section>
+        <div className="page-card"><div className="table-wrap"><table><thead><tr><th>Invoice</th><th>Customer</th><th>Due date</th><th>Amount</th><th>Paid</th><th>Status</th><th>Action</th></tr></thead><tbody>
+          {invoices.map(inv => { const paid = paymentTotals[inv.id] || 0; const balance = Math.max(0, Number(inv.amount) - paid); const overdue = inv.due_date && new Date(inv.due_date + "T23:59:59") < new Date() && balance > 0 && inv.status !== "void"; const status = inv.status === "paid" || balance <= 0 ? "paid" : overdue ? "overdue" : inv.status; return <tr key={inv.id}><td><strong>{inv.invoice_number}</strong></td><td>{inv.customers?.name || "Customer"}</td><td>{inv.due_date ? new Date(inv.due_date + "T00:00:00").toLocaleDateString() : "—"}</td><td>{money(Number(inv.amount))}</td><td>{money(paid)}</td><td><span className={"pill " + (status === "paid" ? "green" : status === "overdue" ? "red" : "orange")}>{nice(status)}</span></td><td>{canManageFinance && balance > 0 && inv.status !== "void" ? <button className="btn secondary" onClick={() => { setPaymentForm({ invoice_id: inv.id, amount: String(balance), reference: "" }); setModal("payment"); }}>Record payment</button> : "—"}</td></tr>; })}
+        </tbody></table>{!invoices.length && <div className="empty">No invoices yet. Create your first invoice.</div>}</div></div>
+      </>}
       {tab === "Staff" && <><div className="toolbar"><div className="eyebrow">Manage workspace access and staff roles.</div><button className="btn" style={{ marginLeft: "auto" }} onClick={() => { setError(""); setNotice(""); setModal("invite"); }}><UserPlus size={15}/> Invite staff</button></div>
         <div className="page-card"><h2 className="section-title">Team members ({staff.length})</h2><div className="table-wrap"><table><thead><tr><th>Team member</th><th>Role</th><th>Access</th><th>Joined</th><th>Action</th></tr></thead><tbody>
           {staff.map(member => <tr key={member.id}><td><div className="person">{member.full_name || "Team member"}</div><div className="sub">{member.id === user.id ? "You" : member.id.slice(0, 8)}</div></td>
@@ -235,9 +282,9 @@ export default function Home() {
       {tab === "Reports" && <><section className="stats"><Stat label="Customer records" value={String(customers.length)} foot="All saved customers"/><Stat label="Customer value" value={money(customers.reduce((s, c) => s + Number(c.lifetime_value), 0))} foot="Recorded lifetime value"/><Stat label="Pipeline value" value={money(pipelineValue)} foot="Open opportunities"/><Stat label="Tasks completed" value={String(tasks.filter(t => t.status === "done").length)} foot={"Of " + tasks.length + " tasks"}/></section><div className="content-grid"><section className="card"><h2 className="section-title">Pipeline by stage</h2>{stages.map(s => <div key={s} style={{ marginBottom: 15 }}><div style={{ display: "flex", justifyContent: "space-between", fontSize: 12 }}><span>{nice(s)}</span><b>{leads.filter(l => l.stage === s).length} leads</b></div><div className="bar"><span style={{ width: (leads.length ? leads.filter(l => l.stage === s).length / leads.length * 100 : 0) + "%" }}/></div></div>)}</section><section className="card"><h2 className="section-title">Customer status</h2>{(["active", "prospect", "inactive"] as const).map(s => <div className="activity" key={s}><div className="dot"/><div style={{ flex: 1 }}>{nice(s)}<small>{customers.filter(c => c.status === s).length} customers</small></div><b>{customers.length ? Math.round(customers.filter(c => c.status === s).length / customers.length * 100) : 0}%</b></div>)}</section></div></>}
       </>}
     </main>
-    {modal && <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) setModal(null); }}><form className="modal" onSubmit={modal === "invite" ? sendInvite : saveRecord}><div className="modal-head"><h2>{modal === "customer" ? "Add customer" : modal === "lead" ? "Add sales lead" : modal === "invite" ? "Invite a teammate" : "Create task"}</h2><button type="button" className="close" onClick={() => setModal(null)}><X/></button></div>
-      {modal === "invite" ? <><div className="field"><label>Full name</label><input value={inviteForm.name} onChange={e => setInviteForm({ ...inviteForm, name: e.target.value })} placeholder="Teammate name"/></div><div className="field"><label>Email address</label><input required type="email" value={inviteForm.email} onChange={e => setInviteForm({ ...inviteForm, email: e.target.value })} placeholder="name@company.com"/></div><div className="field"><label>Staff role</label><select value={inviteForm.role} onChange={e => setInviteForm({ ...inviteForm, role: e.target.value })}><option value="sales_agent">Sales Agent</option><option value="sales_manager">Sales Manager</option><option value="accountant">Accountant</option><option value="support_agent">Support Agent</option>{profile?.role === "super_admin" && <option value="admin">Admin</option>}</select></div><p className="sub" style={{ fontSize: 11, lineHeight: 1.6 }}>The invitation email lets your teammate finish setting up their account. They will join this workspace with the role selected above.</p></> : modal === "task" ? <><div className="field"><label>Task title</label><input required value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} placeholder="What needs to be done?"/></div><div className="field"><label>Due date</label><input type="date" value={form.due} onChange={e => setForm({ ...form, due: e.target.value })}/></div></> : <><div className="form-row"><div className="field"><label>Contact name</label><input required value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} placeholder="Full name"/></div><div className="field"><label>Company</label><input value={form.company} onChange={e => setForm({ ...form, company: e.target.value })} placeholder="Company name"/></div></div>{modal === "customer" && <div className="field"><label>Email address</label><input type="email" value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} placeholder="name@company.com"/></div>}<div className="field"><label>{modal === "lead" ? "Deal value (₦)" : "Customer value (₦)"}</label><input type="number" min="0" value={form.value} onChange={e => setForm({ ...form, value: e.target.value })} placeholder="0"/></div></>}
-      <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 18 }}><button type="button" className="btn secondary" onClick={() => setModal(null)}>Cancel</button><button className="btn" disabled={saving}>{saving ? (modal === "invite" ? "Sending…" : "Saving…") : modal === "invite" ? "Send invitation" : "Save"}</button></div></form></div>}
+    {modal && <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) setModal(null); }}><form className="modal" onSubmit={modal === "invite" ? sendInvite : modal === "invoice" ? createInvoice : modal === "payment" ? recordPayment : saveRecord}><div className="modal-head"><h2>{modal === "customer" ? "Add customer" : modal === "lead" ? "Add sales lead" : modal === "invite" ? "Invite a teammate" : modal === "invoice" ? "Create invoice" : modal === "payment" ? "Record payment" : "Create task"}</h2><button type="button" className="close" onClick={() => setModal(null)}><X/></button></div>
+      {modal === "invoice" ? <><div className="field"><label>Customer</label><select required value={invoiceForm.customer_id} onChange={e => setInvoiceForm({ ...invoiceForm, customer_id: e.target.value })}><option value="">Choose a customer</option>{customers.map(c => <option key={c.id} value={c.id}>{c.name}{c.company ? " · " + c.company : ""}</option>)}</select></div><div className="field"><label>Amount (₦)</label><input required type="number" min="1" step="0.01" value={invoiceForm.amount} onChange={e => setInvoiceForm({ ...invoiceForm, amount: e.target.value })} placeholder="0.00"/></div><div className="field"><label>Due date</label><input type="date" value={invoiceForm.due_date} onChange={e => setInvoiceForm({ ...invoiceForm, due_date: e.target.value })}/></div></> : modal === "payment" ? <><div className="field"><label>Payment amount (₦)</label><input required type="number" min="0.01" step="0.01" value={paymentForm.amount} onChange={e => setPaymentForm({ ...paymentForm, amount: e.target.value })}/></div><div className="field"><label>Payment reference (optional)</label><input value={paymentForm.reference} onChange={e => setPaymentForm({ ...paymentForm, reference: e.target.value })} placeholder="Bank transfer reference"/></div><p className="sub">This records a payment received outside NexaCRM. It does not charge a card or initiate a bank transfer.</p></> : modal === "invite" ? <><div className="field"><label>Full name</label><input value={inviteForm.name} onChange={e => setInviteForm({ ...inviteForm, name: e.target.value })} placeholder="Teammate name"/></div><div className="field"><label>Email address</label><input required type="email" value={inviteForm.email} onChange={e => setInviteForm({ ...inviteForm, email: e.target.value })} placeholder="name@company.com"/></div><div className="field"><label>Staff role</label><select value={inviteForm.role} onChange={e => setInviteForm({ ...inviteForm, role: e.target.value })}><option value="sales_agent">Sales Agent</option><option value="sales_manager">Sales Manager</option><option value="accountant">Accountant</option><option value="support_agent">Support Agent</option>{profile?.role === "super_admin" && <option value="admin">Admin</option>}</select></div><p className="sub" style={{ fontSize: 11, lineHeight: 1.6 }}>The invitation email lets your teammate finish setting up their account. They will join this workspace with the role selected above.</p></> : modal === "task" ? <><div className="field"><label>Task title</label><input required value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} placeholder="What needs to be done?"/></div><div className="field"><label>Due date</label><input type="date" value={form.due} onChange={e => setForm({ ...form, due: e.target.value })}/></div></> : <><div className="form-row"><div className="field"><label>Contact name</label><input required value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} placeholder="Full name"/></div><div className="field"><label>Company</label><input value={form.company} onChange={e => setForm({ ...form, company: e.target.value })} placeholder="Company name"/></div></div>{modal === "customer" && <div className="field"><label>Email address</label><input type="email" value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} placeholder="name@company.com"/></div>}<div className="field"><label>{modal === "lead" ? "Deal value (₦)" : "Customer value (₦)"}</label><input type="number" min="0" value={form.value} onChange={e => setForm({ ...form, value: e.target.value })} placeholder="0"/></div></>}
+      <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 18 }}><button type="button" className="btn secondary" onClick={() => setModal(null)}>Cancel</button><button className="btn" disabled={saving}>{saving ? (modal === "invite" ? "Sending…" : "Saving…") : modal === "invite" ? "Send invitation" : modal === "invoice" ? "Create invoice" : modal === "payment" ? "Record payment" : "Save"}</button></div></form></div>}
   </div>;
 }
 
