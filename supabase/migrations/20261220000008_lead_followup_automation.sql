@@ -19,7 +19,7 @@ with check (
  workspace_id=(select private.current_workspace_id())
  and (select private.current_member_role()) in ('admin','super_admin','sales_manager')
  and (created_by is null or created_by=(select auth.uid()))
- and (assigned_to is null or exists(select 1 from public.profiles p where p.id=assigned_to and p.workspace_id=workspace_id))
+ and (assigned_to is null or exists(select 1 from public.profiles p where p.id=follow_up_rules.assigned_to and p.workspace_id=follow_up_rules.workspace_id))
 );
 drop policy if exists follow_up_rules_update_manager on public.follow_up_rules;
 create policy follow_up_rules_update_manager on public.follow_up_rules for update to authenticated
@@ -28,7 +28,7 @@ with check (
  workspace_id=(select private.current_workspace_id())
  and (select private.current_member_role()) in ('admin','super_admin','sales_manager')
  and (created_by is null or created_by=(select auth.uid()))
- and (assigned_to is null or exists(select 1 from public.profiles p where p.id=assigned_to and p.workspace_id=workspace_id))
+ and (assigned_to is null or exists(select 1 from public.profiles p where p.id=follow_up_rules.assigned_to and p.workspace_id=follow_up_rules.workspace_id))
 );
 grant select,insert,update,delete on public.follow_up_rules to authenticated;
 alter table public.tasks add column if not exists automation_rule_id uuid references public.follow_up_rules(id) on delete set null;
