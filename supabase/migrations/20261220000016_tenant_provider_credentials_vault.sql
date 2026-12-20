@@ -10,6 +10,7 @@ create table if not exists private.workspace_integrations (
   unique (secret_id)
 );
 alter table private.workspace_integrations enable row level security;
+create policy workspace_integrations_service_role_access on private.workspace_integrations for all to service_role using (true) with check (true);
 revoke all on private.workspace_integrations from public, anon, authenticated;
 grant all on private.workspace_integrations to service_role;
 
