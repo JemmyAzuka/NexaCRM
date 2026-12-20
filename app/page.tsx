@@ -3,7 +3,7 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import {
   LayoutDashboard, Users, KanbanSquare, CheckSquare, ChartNoAxesCombined,
-  Plus, LogOut, X, CircleDollarSign, LoaderCircle, RefreshCw, UserPlus, ShieldCheck, MessageSquare, Zap
+  Plus, LogOut, X, CircleDollarSign, LoaderCircle, RefreshCw, UserPlus, ShieldCheck, MessageSquare, Zap, Settings as SettingsIcon
 } from "lucide-react";
 import { getSupabaseClient } from "@/lib/supabase";
 
@@ -75,7 +75,17 @@ export default function Home() {
     setProfile(p as Profile);
     if (["admin", "super_admin"].includes(p.role)) {
       const { data: integrationData } = await supabase.functions.invoke("manage-workspace-integration", { body: { action: "status" } });
-      setIntegrationStatus((integrationData?.integrations || []) as IntegrationStatus[]);
+      const connections = (integrationData?.integrations || []) as IntegrationStatus[];
+      setIntegrationStatus(connections);
+      const emailConnection = connections.find(x => x.provider === "email_resend");
+      const whatsappConnection = connections.find(x => x.provider === "whatsapp_cloud");
+      if (emailConnection?.config?.from_email) setEmailIntegration(current => ({ ...current, from_email: emailConnection.config.from_email }));
+      if (whatsappConnection?.config) setWhatsappIntegration(current => ({
+        ...current,
+        phone_number_id: whatsappConnection.config.phone_number_id || current.phone_number_id,
+        display_phone_number: whatsappConnection.config.display_phone_number || "",
+        graph_version: whatsappConnection.config.graph_version || "v26.0",
+      }));
     } else setIntegrationStatus([]);
     const { data: workspaceSettings, error: workspaceSettingsError } = await supabase.from("workspaces").select("currency").eq("id", p.workspace_id).single();
     if (workspaceSettingsError) setError(workspaceSettingsError.message);
@@ -464,7 +474,7 @@ export default function Home() {
     { name: "Overview", icon: LayoutDashboard }, { name: "Customers", icon: Users },
     { name: "Pipeline", icon: KanbanSquare }, { name: "Tasks", icon: CheckSquare },
     { name: "Invoices", icon: CircleDollarSign }, { name: "Messages", icon: MessageSquare }, { name: "Automations", icon: Zap }, { name: "Reports", icon: ChartNoAxesCombined },
-    ...(profile && ["admin", "super_admin"].includes(profile.role) ? [{ name: "Staff" as Tab, icon: ShieldCheck }, { name: "Settings" as Tab, icon: ShieldCheck }] : [])
+    ...(profile && ["admin", "super_admin"].includes(profile.role) ? [{ name: "Staff" as Tab, icon: ShieldCheck }, { name: "Settings" as Tab, icon: SettingsIcon }] : [])
   ];
 
   return <div className="shell">
