@@ -17,8 +17,7 @@ Deno.serve(async (req: Request) => {
   if (!token) return json({ error: "Sign in to continue." }, 401);
   const url = Deno.env.get("SUPABASE_URL");
   const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-  const paystackSecret = Deno.env.get("PAYSTACK_SECRET_KEY");
-  if (!url || !serviceKey || !paystackSecret) return json({ error: "Online payments are not configured. Ask your administrator to add PAYSTACK_SECRET_KEY in Supabase Edge Function secrets." }, 503);
+  if (!url || !serviceKey) return json({ error: "Online payment service is unavailable." }, 503);
 
   const admin = createClient(url, serviceKey, { auth: { autoRefreshToken: false, persistSession: false } });
   const { data: authData, error: authError } = await admin.auth.getUser(token);
@@ -30,6 +29,11 @@ Deno.serve(async (req: Request) => {
   if (!profile?.workspace_id || !profile.is_active || !["admin", "super_admin", "accountant"].includes(profile.role)) {
     return json({ error: "Only active workspace finance users can start online payments." }, 403);
   }
+  const { data: paymentConnection, error: connectionError } = await admin.rpc("get_workspace_integration_secret", {
+    p_workspace_id: profile.workspace_id, p_provider: "paystack",
+  });
+  const paystackSecret = paymentConnection?.[0]?.provider_secret;
+  if (connectionError || !paystackSecret) return json({ error: "Connect this workspace's Paystack account in Workspace Settings before checkout." }, 503);
 
   let body: { invoice_id?: string };
   try { body = await req.json(); } catch { return json({ error: "Provide a valid invoice request." }, 400); }
