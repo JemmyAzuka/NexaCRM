@@ -29,6 +29,8 @@ Deno.serve(async (req: Request) => {
   if (!profile?.workspace_id || !profile.is_active || !["admin", "super_admin", "accountant"].includes(profile.role)) {
     return json({ error: "Only active workspace finance users can start online payments." }, 403);
   }
+  const { data: workspaceState } = await admin.from("workspaces").select("status").eq("id", profile.workspace_id).maybeSingle();
+  if (workspaceState?.status !== "active") return json({ error: "This workspace is suspended. Contact NexaCRM support to restore access." }, 403);
   const { data: paymentConnection, error: connectionError } = await admin.rpc("get_workspace_integration_secret", {
     p_workspace_id: profile.workspace_id, p_provider: "paystack",
   });
