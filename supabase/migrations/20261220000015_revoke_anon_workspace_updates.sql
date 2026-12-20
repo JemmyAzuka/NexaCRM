@@ -1,0 +1,1 @@
+revoke update on public.workspaces from anon;
