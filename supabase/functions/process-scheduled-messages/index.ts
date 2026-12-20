@@ -30,8 +30,10 @@ Deno.serve(async(req:Request)=>{
    if(item.channel==="email"){
     recipient=(customer.email||"").trim();
     if(!recipient||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient))throw new Error("Customer has no valid email address.");
-    const apiKey=Deno.env.get("RESEND_API_KEY"),from=Deno.env.get("RESEND_FROM_EMAIL");
-    if(!apiKey||!from)throw new Error("Email provider is not configured.");
+    const {data:emailConnection,error:emailConnectionError}=await db.rpc("get_workspace_integration_secret",{p_workspace_id:item.workspace_id,p_provider:"email_resend"});
+    const emailProvider=emailConnection?.[0];
+    const apiKey=emailProvider?.provider_secret,from=emailProvider?.provider_config?.from_email;
+    if(emailConnectionError||!apiKey||!from)throw new Error("Connect this workspace's Resend account in Workspace Settings.");
     const response=await fetch("https://api.resend.com/emails",{method:"POST",headers:{Authorization:"Bearer "+apiKey,"Content-Type":"application/json","Idempotency-Key":"nexacrm-scheduled-"+item.id},body:JSON.stringify({from,to:[recipient],subject:item.subject,text:item.body,html:"<div style=\"font-family:Arial,sans-serif;white-space:pre-wrap\">"+escapeHtml(item.body)+"</div>"})});
     const result=await response.json().catch(()=>({}));
     if(!response.ok||!result.id)throw new Error(result.message||result.name||"Email provider rejected the scheduled message.");
@@ -41,14 +43,15 @@ Deno.serve(async(req:Request)=>{
     if(item.message_type!=="template")throw new Error("Scheduled WhatsApp messages must use an approved template.");
     recipient=(customer.phone||"").replace(/[^0-9]/g,"");
     if(recipient.length<8||recipient.length>15)throw new Error("Customer phone number is invalid.");
-    const token=Deno.env.get("WHATSAPP_ACCESS_TOKEN");
-    if(!token)throw new Error("WhatsApp Cloud API is not configured.");
-    const {data:account}=await db.from("workspace_whatsapp_numbers").select("phone_number_id").eq("workspace_id",item.workspace_id).maybeSingle();
-    if(!account?.phone_number_id)throw new Error("Workspace WhatsApp number is not connected.");
+    const {data:whatsappConnection,error:whatsappConnectionError}=await db.rpc("get_workspace_integration_secret",{p_workspace_id:item.workspace_id,p_provider:"whatsapp_cloud"});
+    const whatsappProvider=whatsappConnection?.[0];
+    const token=whatsappProvider?.provider_secret;
+    const phoneNumberId=whatsappProvider?.provider_config?.phone_number_id;
+    if(whatsappConnectionError||!token||!phoneNumberId)throw new Error("Connect this workspace's WhatsApp Business account in Workspace Settings.");
     const params=Array.isArray(item.template_parameters)?item.template_parameters.map(v=>String(v)): [];
     const payload={messaging_product:"whatsapp",recipient_type:"individual",to:recipient,type:"template",template:{name:item.template_name,language:{code:item.language_code||"en"},...(params.length?{components:[{type:"body",parameters:params.map(text=>({type:"text",text}))}]}:{})}};
-    const version=Deno.env.get("WHATSAPP_GRAPH_VERSION")||"v26.0";
-    const response=await fetch("https://graph.facebook.com/"+version+"/"+encodeURIComponent(account.phone_number_id)+"/messages",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify(payload)});
+    const version=whatsappProvider.provider_config?.graph_version||"v26.0";
+    const response=await fetch("https://graph.facebook.com/"+version+"/"+encodeURIComponent(phoneNumberId)+"/messages",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify(payload)});
     const result=await response.json().catch(()=>({}));
     if(!response.ok||!result.messages?.[0]?.id)throw new Error(result.error?.message||"WhatsApp Cloud API rejected the scheduled message.");
     providerReference=result.messages[0].id;
