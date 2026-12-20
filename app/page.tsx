@@ -3,18 +3,19 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import {
   LayoutDashboard, Users, KanbanSquare, CheckSquare, ChartNoAxesCombined,
-  Plus, LogOut, X, CircleDollarSign, LoaderCircle, RefreshCw, UserPlus, ShieldCheck
+  Plus, LogOut, X, CircleDollarSign, LoaderCircle, RefreshCw, UserPlus, ShieldCheck, MessageSquare
 } from "lucide-react";
 import { getSupabaseClient } from "@/lib/supabase";
 
-type Tab = "Overview" | "Customers" | "Pipeline" | "Tasks" | "Invoices" | "Reports" | "Staff";
+type Tab = "Overview" | "Customers" | "Pipeline" | "Tasks" | "Invoices" | "Messages" | "Reports" | "Staff";
 type Profile = { id: string; workspace_id: string; full_name: string; role: string; is_active: boolean };
 type StaffMember = { id: string; full_name: string; role: string; is_active: boolean; created_at: string };
 type StaffInvitation = { id: string; email: string; role: string; invited_user_id: string | null; created_at: string; expires_at: string };
 type Invoice = { id: string; customer_id: string; invoice_number: string; amount: number; currency: string; status: string; due_date: string | null; created_at: string; customers: { name: string; company: string } | null };
-type Customer = { id: string; name: string; company: string; email: string | null; status: "active" | "prospect" | "inactive"; lifetime_value: number };
+type Customer = { id: string; name: string; company: string; email: string | null; phone?: string | null; status: "active" | "prospect" | "inactive"; lifetime_value: number };
 type Lead = { id: string; contact_name: string; company: string; value: number; stage: "new" | "qualified" | "proposal" | "negotiation" | "won" | "lost" };
 type Task = { id: string; title: string; due_at: string | null; status: "open" | "in_progress" | "done" };
+type Communication = { id: string; channel: "email" | "whatsapp"; recipient: string; subject: string | null; body: string; status: string; provider_reference: string | null; created_at: string; customers: { name: string } | null };
 type AuthMode = "signin" | "signup";
 const money = (n: number) => new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN", maximumFractionDigits: 0 }).format(Number(n || 0));
 const stages: Lead["stage"][] = ["new", "qualified", "proposal", "negotiation", "won", "lost"];
@@ -31,6 +32,8 @@ export default function Home() {
   const [invitations, setInvitations] = useState<StaffInvitation[]>([]);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [paymentTotals, setPaymentTotals] = useState<Record<string, number>>({});
+  const [communications, setCommunications] = useState<Communication[]>([]);
+  const [messageForm, setMessageForm] = useState({ customer_id: "", channel: "email" as "email" | "whatsapp", subject: "", message: "" });
   const [invoiceForm, setInvoiceForm] = useState({ customer_id: "", amount: "", due_date: "" });
   const [paymentForm, setPaymentForm] = useState({ invoice_id: "", amount: "", reference: "" });
   const [inviteForm, setInviteForm] = useState({ name: "", email: "", role: "sales_agent" });
@@ -54,8 +57,8 @@ export default function Home() {
       setProfile(null); setLoading(false); return;
     }
     setProfile(p as Profile);
-    const [c, l, t, team, invites, invoiceRows, paymentRows] = await Promise.all([
-      supabase.from("customers").select("id,name,company,email,status,lifetime_value").order("created_at", { ascending: false }),
+    const [c, l, t, team, invites, invoiceRows, paymentRows, messageRows] = await Promise.all([
+      supabase.from("customers").select("id,name,company,email,phone,status,lifetime_value").order("created_at", { ascending: false }),
       supabase.from("leads").select("id,contact_name,company,value,stage").order("created_at", { ascending: false }),
       supabase.from("tasks").select("id,title,due_at,status").order("created_at", { ascending: false }),
       supabase.from("profiles").select("id,full_name,role,is_active,created_at").eq("workspace_id", p.workspace_id).order("created_at", { ascending: true }),
@@ -63,9 +66,10 @@ export default function Home() {
         ? supabase.from("workspace_invitations").select("id,email,role,invited_user_id,created_at,expires_at").eq("workspace_id", p.workspace_id).order("created_at", { ascending: false })
         : Promise.resolve({ data: [], error: null }),
       supabase.from("invoices").select("id,customer_id,invoice_number,amount,currency,status,due_date,created_at,customers(name,company)").order("created_at", { ascending: false }),
-      supabase.from("payments").select("invoice_id,amount,status")
+      supabase.from("payments").select("invoice_id,amount,status"),
+      supabase.from("communication_logs").select("id,channel,recipient,subject,body,status,provider_reference,created_at,customers(name)").order("created_at", { ascending: false }).limit(50)
     ]);
-    const dataError = c.error || l.error || t.error || team.error || invites.error || invoiceRows.error || paymentRows.error;
+    const dataError = c.error || l.error || t.error || team.error || invites.error || invoiceRows.error || paymentRows.error || messageRows.error;
     if (dataError) setError(dataError.message);
     setCustomers((c.data || []) as Customer[]);
     setLeads((l.data || []) as Lead[]);
@@ -73,6 +77,7 @@ export default function Home() {
     setStaff((team.data || []) as StaffMember[]);
     setInvitations((invites.data || []) as StaffInvitation[]);
     setInvoices((invoiceRows.data || []) as unknown as Invoice[]);
+    setCommunications((messageRows.data || []) as unknown as Communication[]);
     const totals: Record<string, number> = {};
     (paymentRows.data || []).filter((p: { invoice_id: string; amount: number; status: string }) => p.status === "paid").forEach((p: { invoice_id: string; amount: number }) => { totals[p.invoice_id] = (totals[p.invoice_id] || 0) + Number(p.amount); });
     setPaymentTotals(totals);
@@ -180,6 +185,20 @@ export default function Home() {
     setSaving(false);
   }
 
+  async function sendCustomerMessage(e: FormEvent) {
+    e.preventDefault();
+    if (!supabase || !user) return;
+    setSaving(true); setError(""); setNotice("");
+    const { data, error: sendError } = await supabase.functions.invoke("send-customer-message", { body: messageForm });
+    if (sendError || data?.error || !data?.ok) setError(data?.error || sendError?.message || "Could not send this message.");
+    else {
+      setNotice((messageForm.channel === "email" ? "Email" : "WhatsApp message") + " accepted by the provider.");
+      setMessageForm({ ...messageForm, subject: "", message: "" });
+      await loadWorkspace(user.id);
+    }
+    setSaving(false);
+  }
+
   async function startPaystackPayment(invoiceId: string) {
     if (!supabase || !canManageFinance) return;
     setSaving(true); setError(""); setNotice("");
@@ -281,7 +300,7 @@ export default function Home() {
   const nav: { name: Tab; icon: typeof LayoutDashboard }[] = [
     { name: "Overview", icon: LayoutDashboard }, { name: "Customers", icon: Users },
     { name: "Pipeline", icon: KanbanSquare }, { name: "Tasks", icon: CheckSquare },
-    { name: "Invoices", icon: CircleDollarSign }, { name: "Reports", icon: ChartNoAxesCombined },
+    { name: "Invoices", icon: CircleDollarSign }, { name: "Messages", icon: MessageSquare }, { name: "Reports", icon: ChartNoAxesCombined },
     ...(profile && ["admin", "super_admin"].includes(profile.role) ? [{ name: "Staff" as Tab, icon: ShieldCheck }] : [])
   ];
 
@@ -305,6 +324,7 @@ export default function Home() {
           {invoices.map(inv => { const paid = paymentTotals[inv.id] || 0; const balance = Math.max(0, Number(inv.amount) - paid); const overdue = inv.due_date && new Date(inv.due_date + "T23:59:59") < new Date() && balance > 0 && inv.status !== "void"; const status = inv.status === "paid" || balance <= 0 ? "paid" : overdue ? "overdue" : inv.status; return <tr key={inv.id}><td><strong>{inv.invoice_number}</strong></td><td>{inv.customers?.name || "Customer"}</td><td>{inv.due_date ? new Date(inv.due_date + "T00:00:00").toLocaleDateString() : "—"}</td><td>{money(Number(inv.amount))}</td><td>{money(paid)}</td><td><span className={"pill " + (status === "paid" ? "green" : status === "overdue" ? "red" : "orange")}>{nice(status)}</span></td><td>{canManageFinance && balance > 0 && inv.status !== "void" ? <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}><button className="btn secondary" disabled={saving} onClick={() => startPaystackPayment(inv.id)}>Pay online</button><button className="btn secondary" onClick={() => { setPaymentForm({ invoice_id: inv.id, amount: String(balance), reference: "" }); setModal("payment"); }}>Record payment</button></div> : "—"}</td></tr>; })}
         </tbody></table>{!invoices.length && <div className="empty">No invoices yet. Create your first invoice.</div>}</div></div>
       </>}
+      {tab === "Messages" && <><div className="page-card"><h2 className="section-title">Send a customer message</h2><p className="sub" style={{ marginBottom: 16 }}>Send an email or WhatsApp message to a saved customer. Delivery depends on your provider account and its messaging rules.</p><form onSubmit={sendCustomerMessage}><div className="form-row"><div className="field"><label>Customer</label><select required value={messageForm.customer_id} onChange={e => setMessageForm({ ...messageForm, customer_id: e.target.value })}><option value="">Choose a customer</option>{customers.map(c => <option key={c.id} value={c.id}>{c.name}{c.company ? " · " + c.company : ""}</option>)}</select></div><div className="field"><label>Channel</label><select value={messageForm.channel} onChange={e => setMessageForm({ ...messageForm, channel: e.target.value as "email" | "whatsapp" })}><option value="email">Email</option><option value="whatsapp">WhatsApp</option></select></div></div>{messageForm.channel === "email" && <div className="field"><label>Email subject</label><input required maxLength={180} value={messageForm.subject} onChange={e => setMessageForm({ ...messageForm, subject: e.target.value })} placeholder="A quick update from our team"/></div>}<div className="field"><label>Message</label><textarea required rows={6} maxLength={messageForm.channel === "whatsapp" ? 4096 : 20000} value={messageForm.message} onChange={e => setMessageForm({ ...messageForm, message: e.target.value })} placeholder="Write your message…"/></div>{messageForm.channel === "whatsapp" && <p className="sub" style={{ marginBottom: 12 }}>WhatsApp free-form text can be sent only during the 24-hour customer service window after the customer messages your business. Outside that window, an approved WhatsApp template is required. Only message customers who have agreed to be contacted.</p>}<button className="btn" disabled={saving || !messageForm.customer_id || !messageForm.message.trim()}>{saving ? "Sending…" : "Send message"}</button></form></div><div className="page-card" style={{ marginTop: 16 }}><h2 className="section-title">Recent messages</h2><div className="table-wrap"><table><thead><tr><th>Customer</th><th>Channel</th><th>Recipient</th><th>Message</th><th>Status</th><th>Sent</th></tr></thead><tbody>{communications.map(m => <tr key={m.id}><td>{m.customers?.name || "Customer"}</td><td>{nice(m.channel)}</td><td>{m.recipient}</td><td style={{ maxWidth: 260 }}><div>{m.subject || m.body}</div><div className="sub">{m.body.slice(0, 90)}{m.body.length > 90 ? "…" : ""}</div></td><td><span className={"pill " + (m.status === "sent" ? "green" : "red")}>{nice(m.status)}</span></td><td>{new Date(m.created_at).toLocaleString()}</td></tr>)}</tbody></table>{!communications.length && <div className="empty">No messages sent from NexaCRM yet.</div>}</div></div></>}
       {tab === "Staff" && <><div className="toolbar"><div className="eyebrow">Manage workspace access and staff roles.</div><button className="btn" style={{ marginLeft: "auto" }} onClick={() => { setError(""); setNotice(""); setModal("invite"); }}><UserPlus size={15}/> Invite staff</button></div>
         <div className="page-card"><h2 className="section-title">Team members ({staff.length})</h2><div className="table-wrap"><table><thead><tr><th>Team member</th><th>Role</th><th>Access</th><th>Joined</th><th>Action</th></tr></thead><tbody>
           {staff.map(member => <tr key={member.id}><td><div className="person">{member.full_name || "Team member"}</div><div className="sub">{member.id === user.id ? "You" : member.id.slice(0, 8)}</div></td>
