@@ -51,6 +51,23 @@ Staff invitation and administration endpoints live in `supabase/functions/invite
 
 For email, add `RESEND_API_KEY` and `RESEND_FROM_EMAIL` as Edge Function secrets; the sender must be permitted by your Resend account (verify your domain before production use). For WhatsApp Cloud API, add `WHATSAPP_ACCESS_TOKEN` and a workspace-specific WhatsApp Phone Number ID in the Messages section (no global phone-number secret is needed); optionally set `WHATSAPP_GRAPH_VERSION` (defaults to `v26.0`). Keep all provider tokens in Supabase secrets, not in the browser or repository. WhatsApp free-form text is subject to Meta's 24-hour customer-service window; outside it, use an approved template. Obtain customer consent before sending messages. NexaCRM records the WhatsApp opt-in flag per customer and blocks WhatsApp sends when it is not enabled. For inbound webhooks, set `WHATSAPP_APP_SECRET` and `WHATSAPP_WEBHOOK_VERIFY_TOKEN` in Supabase Function Secrets, then set the Meta callback URL to `https://eityouqodufhqccwtgxc.supabase.co/functions/v1/whatsapp-webhook`, subscribe to the `messages` webhook field, and subscribe your app to the relevant WhatsApp Business Account. The Graph API version can be set with `WHATSAPP_GRAPH_VERSION` (currently defaults to `v26.0`).
 
+
+
+For scheduled outbound customer messages, the Messages tab lets staff queue email and approved WhatsApp templates for a future time. A database worker checks the queue every five minutes. Scheduled WhatsApp sends require an approved template and the customer's recorded opt-in; free-form WhatsApp text is not queued. To activate the worker, open Supabase Dashboard → Project Settings → API Keys → Legacy API Keys, copy the `service_role` JWT key (not a publishable key), then run this once in the SQL Editor:
+
+```sql
+select vault.create_secret(
+  'PASTE_SERVICE_ROLE_JWT_KEY_HERE',
+  'nexacrm_service_role_key',
+  'NexaCRM scheduled message worker authorization'
+)
+where not exists (
+  select 1 from vault.secrets where name = 'nexacrm_service_role_key'
+);
+```
+
+Do not paste this key into chat, frontend environment variables or GitHub. The key remains encrypted in Supabase Vault; the cron job reads it only to call the protected `process-scheduled-messages` Edge Function. The worker will send queued messages only after this Vault secret and the relevant Resend or WhatsApp provider secrets are configured.
+
 Email confirmation behavior depends on the Supabase Auth settings. If confirmation is enabled, new users must confirm their email before signing in.
 
 ## Deployment
