@@ -13,9 +13,9 @@ type Plan = {
   max_automations: number; is_free: boolean; is_public: boolean; is_active: boolean; sort_order: number;
 };
 type Workspace = {
-  id: string; name: string; currency: string; created_at: string;
+  id: string; name: string; currency: string; status: "active" | "suspended"; suspended_at: string | null; suspension_reason: string | null; created_at: string;
   profiles: { id: string; full_name: string; role: string; is_active: boolean }[];
-  workspace_subscriptions: { status: string; billing_interval: string | null; current_period_end: string | null; billing_plans: { name: string; code: string } | null }[];
+  workspace_subscriptions: { plan_id: string; status: string; billing_interval: string | null; current_period_end: string | null; stripe_subscription_id: string | null; billing_plans: { name: string; code: string } | null }[];
 };
 type Audit = { id: string; actor_user_id: string; action: string; target_type: string | null; target_id: string | null; details: Record<string, unknown>; created_at: string };
 
@@ -28,7 +28,7 @@ export default function PlatformAdminPage() {
   const [authorized, setAuthorized] = useState(false);
   const [plans, setPlans] = useState<Plan[]>([]);
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
-  const [audit, setAudit] = useState<Audit[]>([]);
+  const [audit, setAudit] = useState<Audit[]>([]);\n  const [workspaceEdits, setWorkspaceEdits] = useState<Record<string, { plan_id: string; suspension_reason: string }>>({});
 
   const load = useCallback(async () => {
     if (!supabase) { setLoading(false); setError("Supabase is not configured."); return; }
@@ -45,7 +45,7 @@ export default function PlatformAdminPage() {
     setAuthorized(true);
     setPlans((data.plans || []) as Plan[]);
     setWorkspaces((data.workspaces || []) as Workspace[]);
-    setAudit((data.audit || []) as Audit[]);
+    setAudit((data.audit || []) as Audit[]);\n    setWorkspaceEdits(Object.fromEntries(((data.workspaces || []) as Workspace[]).map(w => [w.id, { plan_id: w.workspace_subscriptions[0]?.plan_id || "", suspension_reason: w.suspension_reason || "" }])));
     setLoading(false);
   }, [supabase]);
 
@@ -66,6 +66,17 @@ export default function PlatformAdminPage() {
     });
     if (invokeError || data?.error) setError(data?.error || invokeError?.message || "Plan update failed.");
     else { setNotice(plan.name + " plan saved."); await load(); }
+    setSaving("");
+  }
+
+  async function updateWorkspace(workspace: Workspace, changes: { workspace_status?: "active" | "suspended"; suspension_reason?: string; plan_id?: string }) {
+    if (!supabase) return;
+    setSaving(workspace.id); setError(""); setNotice("");
+    const { data, error: invokeError } = await supabase.functions.invoke("platform-admin", {
+      body: { action: "update_workspace", workspace_id: workspace.id, ...changes }
+    });
+    if (invokeError || data?.error) setError(data?.error || invokeError?.message || "Workspace update failed.");
+    else { setNotice(workspace.name + " updated."); await load(); }
     setSaving("");
   }
 
@@ -111,10 +122,37 @@ export default function PlatformAdminPage() {
         </div>
       </section>
       <section className="card platform-section">
-        <div className="platform-section-head"><div><h2>Registered businesses</h2><p>Latest 200 workspaces. Staff names and workspace plan/status are visible to platform operators; customer records and provider credentials are not.</p></div></div>
-        <div className="table-wrap"><table><thead><tr><th>Business</th><th>Owner / staff</th><th>Plan</th><th>Status</th><th>Created</th></tr></thead><tbody>
-          {workspaces.map(w => { const owner = w.profiles.find(p => p.role === "admin" || p.role === "super_admin") || w.profiles[0]; const sub = w.workspace_subscriptions[0]; return <tr key={w.id}><td><strong>{w.name}</strong><div className="sub">{w.currency} · {w.id.slice(0, 8)}</div></td><td>{owner?.full_name || "—"}<div className="sub">{w.profiles.filter(p => p.is_active).length} active members</div></td><td>{sub?.billing_plans?.name || "Free"}</td><td><span className="pill green">{sub?.status || "free"}</span></td><td>{new Date(w.created_at).toLocaleDateString()}</td></tr>; })}
-        </tbody></table>{!workspaces.length && <div className="empty">No business workspaces registered yet.</div>}</div>
+        <div className="platform-section-head"><div><h2>Registered businesses</h2><p>Latest 200 workspaces. Suspend access, restore a workspace, or grant a manual plan override. Stripe-managed subscriptions must be changed through Stripe.</p></div></div>
+        <div className="platform-workspace-list">
+          {workspaces.map(w => {
+            const owner = w.profiles.find(p => p.role === "admin" || p.role === "super_admin") || w.profiles[0];
+            const sub = w.workspace_subscriptions[0];
+            const edit = workspaceEdits[w.id] || { plan_id: sub?.plan_id || "", suspension_reason: w.suspension_reason || "" };
+            const stripeManaged = !!sub?.stripe_subscription_id;
+            return <article className="platform-workspace" key={w.id}>
+              <div className="platform-workspace-head">
+                <div><strong>{w.name}</strong><div className="sub">{w.currency} · {w.id.slice(0, 8)} · {owner?.full_name || "No owner name"} · {w.profiles.filter(p => p.is_active).length} active members</div></div>
+                <span className={"pill " + (w.status === "active" ? "green" : "red")}>{w.status}</span>
+              </div>
+              <div className="platform-workspace-controls">
+                <label>Plan override<select disabled={stripeManaged} value={edit.plan_id} onChange={e => setWorkspaceEdits(current => ({ ...current, [w.id]: { ...edit, plan_id: e.target.value } }))}>
+                  {plans.filter(p => p.is_active).map(p => <option value={p.id} key={p.id}>{p.name}</option>)}
+                </select></label>
+                <button className="btn secondary" disabled={stripeManaged || saving === w.id || !edit.plan_id || edit.plan_id === sub?.plan_id} onClick={() => void updateWorkspace(w, { plan_id: edit.plan_id })}>{saving === w.id ? "Saving…" : "Apply plan"}</button>
+                {stripeManaged && <span className="sub">Stripe subscription controls this plan.</span>}
+              </div>
+              {w.status === "active" ? <div className="platform-suspend-row">
+                <input aria-label={"Reason for suspending " + w.name} placeholder="Reason for suspension (optional)" value={edit.suspension_reason} onChange={e => setWorkspaceEdits(current => ({ ...current, [w.id]: { ...edit, suspension_reason: e.target.value } }))}/>
+                <button className="btn danger" disabled={saving === w.id} onClick={() => void updateWorkspace(w, { workspace_status: "suspended", suspension_reason: edit.suspension_reason })}>Suspend workspace</button>
+              </div> : <div className="platform-suspend-row">
+                <div className="sub">Suspended {w.suspended_at ? new Date(w.suspended_at).toLocaleString() : ""}{w.suspension_reason ? " · " + w.suspension_reason : ""}</div>
+                <button className="btn" disabled={saving === w.id} onClick={() => void updateWorkspace(w, { workspace_status: "active" })}>Restore workspace</button>
+              </div>}
+              <div className="sub">Subscription: {sub?.billing_plans?.name || "Free"} · {sub?.status || "active"} · Created {new Date(w.created_at).toLocaleDateString()}</div>
+            </article>;
+          })}
+          {!workspaces.length && <div className="empty">No business workspaces registered yet.</div>}
+        </div>
       </section>
       <section className="card platform-section"><h2>Recent platform actions</h2><div className="table-wrap"><table><thead><tr><th>Action</th><th>Target</th><th>When</th></tr></thead><tbody>{audit.map(row => <tr key={row.id}><td>{row.action}</td><td>{row.target_type || "—"} · {row.target_id || "—"}</td><td>{new Date(row.created_at).toLocaleString()}</td></tr>)}</tbody></table>{!audit.length && <div className="empty">No platform actions recorded yet.</div>}</div></section>
     </>}
