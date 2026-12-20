@@ -535,6 +535,7 @@ export default function Home() {
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
               {inv.payment_url && <a className="btn secondary" href={inv.payment_url} target="_blank" rel="noreferrer">Open payment link</a>}
               {!inv.payment_url && integrationConnected("flutterwave") && <button className="btn secondary" disabled={saving} onClick={() => startFlutterwavePayment(inv.id)}>Pay with Flutterwave</button>}
+              {!inv.payment_url && integrationConnected("stripe") && <button className="btn secondary" disabled={saving} onClick={() => startStripePayment(inv.id)}>Pay with Stripe</button>}
               {!inv.payment_url && (inv.currency || currency) === "NGN" && integrationConnected("paystack") && <button className="btn secondary" disabled={saving} onClick={() => startPaystackPayment(inv.id)}>Pay with Paystack</button>}
               <button className="btn secondary" onClick={() => { setPaymentForm({ invoice_id: inv.id, amount: String(balance), reference: "", provider: "Bank transfer" }); setModal("payment"); }}>Record payment</button>
             </div>
