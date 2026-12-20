@@ -19,7 +19,7 @@ type Communication = { id: string; channel: "email" | "whatsapp"; direction: "in
 type FollowUpRule = { id: string; trigger_stage: Lead["stage"]; delay_days: number; task_title: string; assigned_to: string | null; is_active: boolean; created_at: string };
 type ScheduledRule = { id: string; rule_type: "invoice_due" | "invoice_overdue" | "lead_inactive"; threshold_days: number; task_title: string; assigned_to: string | null; is_active: boolean; created_at: string };
 type ScheduledMessage = { id: string; customer_id: string; created_by: string; channel: "email" | "whatsapp"; message_type: "text" | "template"; subject: string | null; body: string; template_name: string | null; scheduled_at: string; status: string; error_message: string | null; created_at: string; customers: { name: string } | null };
-type IntegrationStatus = { provider: "email_resend" | "whatsapp_cloud" | "paystack" | "flutterwave"; config: Record<string,string>; connected_at: string };
+type IntegrationStatus = { provider: "email_resend" | "whatsapp_cloud" | "paystack" | "flutterwave" | "stripe"; config: Record<string,string>; connected_at: string };
 type AuthMode = "signin" | "signup";
 const money = (n: number, currency = "NGN") => new Intl.NumberFormat(undefined, { style: "currency", currency, maximumFractionDigits: 0 }).format(Number(n || 0));
 const stages: Lead["stage"][] = ["new", "qualified", "proposal", "negotiation", "won", "lost"];
@@ -35,6 +35,7 @@ export default function Home() {
   const [whatsappIntegration, setWhatsappIntegration] = useState({ secret: "", phone_number_id: "", display_phone_number: "", graph_version: "v26.0" });
   const [paystackIntegration, setPaystackIntegration] = useState({ secret: "" });
   const [flutterwaveIntegration, setFlutterwaveIntegration] = useState({ secret: "" });
+  const [stripeIntegration, setStripeIntegration] = useState({ secret: "", webhook_secret: "" });
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [leads, setLeads] = useState<Lead[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
@@ -187,6 +188,7 @@ export default function Home() {
       if (provider === "whatsapp_cloud") setWhatsappIntegration({ secret: "", phone_number_id: whatsappIntegration.phone_number_id, display_phone_number: whatsappIntegration.display_phone_number, graph_version: whatsappIntegration.graph_version });
       if (provider === "paystack") setPaystackIntegration({ secret: "" });
       if (provider === "flutterwave") setFlutterwaveIntegration({ secret: "" });
+      if (provider === "stripe") setStripeIntegration({ secret: "", webhook_secret: "" });
       setNotice("Provider connection saved securely for this workspace.");
       await refreshIntegrationStatus();
     }
@@ -347,6 +349,13 @@ export default function Home() {
     window.location.assign(data.authorization_url);
   }
 
+  async function startStripePayment(invoiceId: string) {
+    if (!supabase || !canManageFinance) return;
+    setSaving(true); setError(""); setNotice("");
+    const { data, error: initError } = await supabase.functions.invoke("initialize-stripe-payment", { body: { invoice_id: invoiceId } });
+    if (initError || data?.error || !data?.checkout_url) { setError(data?.error || initError?.message || "Could not start Stripe checkout."); setSaving(false); return; }
+    window.location.assign(data.checkout_url);
+  }
   async function startFlutterwavePayment(invoiceId: string) {
     if (!supabase || !canManageFinance) return;
     setSaving(true); setError(""); setNotice("");
@@ -378,6 +387,21 @@ export default function Home() {
             setNotice("Flutterwave payment verified and applied to the invoice.");
             await loadWorkspace(user.id);
           }
+          setSaving(false);
+        });
+      return () => { cancelled = true; };
+    }
+    const stripeInvoice = params.get("stripe_invoice");
+    const stripeSession = params.get("session_id");
+    if (stripeInvoice && stripeSession) {
+      window.history.replaceState({}, "", window.location.pathname);
+      let cancelled = false;
+      setSaving(true); setError(""); setNotice("Verifying your Stripe payment…");
+      supabase.functions.invoke("verify-stripe-payment", { body: { invoice_id: stripeInvoice, session_id: stripeSession } })
+        .then(async ({ data, error: verifyError }) => {
+          if (cancelled) return;
+          if (verifyError || data?.error || !data?.ok) { setNotice(""); setError(data?.error || verifyError?.message || "Stripe verification could not be completed."); }
+          else { setNotice("Stripe payment verified and applied to the invoice."); await loadWorkspace(user.id); }
           setSaving(false);
         });
       return () => { cancelled = true; };
@@ -645,6 +669,16 @@ export default function Home() {
                 <div className="field"><label>Flutterwave secret key</label><input type="password" autoComplete="new-password" required value={flutterwaveIntegration.secret} onChange={e => setFlutterwaveIntegration({ secret: e.target.value })} placeholder="FLWSECK_TEST-…-X or FLWSECK-…-X"/></div>
                 <button className="btn" disabled={saving || !flutterwaveIntegration.secret}>{saving ? "Saving…" : "Save Flutterwave connection"}</button>
               </form>{integrationConnected("flutterwave") && <button className="btn secondary" disabled={saving} onClick={() => disconnectIntegration("flutterwave")}>Disconnect Flutterwave</button>}
+            <section className="integration-card">
+              <div className="integration-title"><h3>Optional built-in checkout — Stripe</h3><span className={"pill " + (integrationConnected("stripe") ? "green" : "gray")}>{integrationConnected("stripe") ? "Connected" : "Not connected"}</span></div>
+              <p className="sub">Connect this business’s Stripe secret key and webhook signing secret. Credentials are stored in the workspace vault.</p>
+              <form onSubmit={e => { e.preventDefault(); void saveIntegration("stripe", stripeIntegration); }}>
+                <div className="field"><label>Stripe secret key</label><input type="password" autoComplete="new-password" required value={stripeIntegration.secret} onChange={e => setStripeIntegration(v => ({ ...v, secret: e.target.value }))} placeholder="sk_test_… or sk_live_…"/></div>
+                <div className="field"><label>Webhook signing secret</label><input type="password" autoComplete="new-password" required value={stripeIntegration.webhook_secret} onChange={e => setStripeIntegration(v => ({ ...v, webhook_secret: e.target.value }))} placeholder="whsec_…"/></div>
+                <p className="sub">Webhook endpoint: /functions/v1/stripe-webhook. Subscribe to checkout.session.completed and checkout.session.async_payment_succeeded.</p>
+                <button className="btn" disabled={saving || !stripeIntegration.secret || !stripeIntegration.webhook_secret}>{saving ? "Saving…" : "Save Stripe connection"}</button>
+              </form>{integrationConnected("stripe") && <button className="btn secondary" disabled={saving} onClick={() => disconnectIntegration("stripe")}>Disconnect Stripe</button>}
+            </section>
             </section>
           </div>
         </div>
