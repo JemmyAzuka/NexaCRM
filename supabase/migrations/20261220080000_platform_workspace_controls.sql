@@ -2,8 +2,16 @@ alter table public.workspaces
   add column if not exists status text not null default 'active',
   add column if not exists suspended_at timestamptz,
   add column if not exists suspension_reason text;
-alter table public.workspaces add constraint workspaces_status_check check (status in ('active','suspended'));
-alter table public.workspaces add constraint workspaces_suspension_reason_length check (suspension_reason is null or char_length(suspension_reason) <= 500);
+do $constraints$
+begin
+  if not exists (select 1 from pg_constraint where conrelid='public.workspaces'::regclass and conname='workspaces_status_check') then
+    alter table public.workspaces add constraint workspaces_status_check check (status in ('active','suspended'));
+  end if;
+  if not exists (select 1 from pg_constraint where conrelid='public.workspaces'::regclass and conname='workspaces_suspension_reason_length') then
+    alter table public.workspaces add constraint workspaces_suspension_reason_length check (suspension_reason is null or char_length(suspension_reason) <= 500);
+  end if;
+end;
+$constraints$;
 create or replace function private.current_workspace_id()
 returns uuid language sql stable security definer set search_path = ''
 as $function$
