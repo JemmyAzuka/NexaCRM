@@ -345,9 +345,41 @@ export default function Home() {
     window.location.assign(data.authorization_url);
   }
 
+  async function startFlutterwavePayment(invoiceId: string) {
+    if (!supabase || !canManageFinance) return;
+    setSaving(true); setError(""); setNotice("");
+    const { data, error: initError } = await supabase.functions.invoke("initialize-flutterwave-payment", { body: { invoice_id: invoiceId } });
+    if (initError || data?.error || !data?.checkout_url) {
+      setError(data?.error || initError?.message || "Could not start Flutterwave checkout.");
+      setSaving(false);
+      return;
+    }
+    window.location.assign(data.checkout_url);
+  }
+
   useEffect(() => {
     if (!supabase || !user?.id) return;
     const params = new URLSearchParams(window.location.search);
+    const flutterwaveInvoice = params.get("flutterwave_invoice");
+    const transactionId = params.get("transaction_id");
+    if (flutterwaveInvoice && transactionId) {
+      window.history.replaceState({}, "", window.location.pathname);
+      let cancelled = false;
+      setSaving(true); setError(""); setNotice("Verifying your Flutterwave payment…");
+      supabase.functions.invoke("verify-flutterwave-payment", { body: { invoice_id: flutterwaveInvoice, transaction_id: transactionId } })
+        .then(async ({ data, error: verifyError }) => {
+          if (cancelled) return;
+          if (verifyError || data?.error || !data?.ok) {
+            setNotice("");
+            setError(data?.error || verifyError?.message || "Flutterwave verification could not be completed.");
+          } else {
+            setNotice("Flutterwave payment verified and applied to the invoice.");
+            await loadWorkspace(user.id);
+          }
+          setSaving(false);
+        });
+      return () => { cancelled = true; };
+    }
     const reference = params.get("reference");
     const invoiceId = params.get("paystack_invoice");
     if (!reference || !invoiceId) return;
@@ -557,6 +589,14 @@ export default function Home() {
                 <div className="field"><label>Paystack secret key</label><input type="password" autoComplete="new-password" required value={paystackIntegration.secret} onChange={e => setPaystackIntegration({ secret: e.target.value })} placeholder="sk_test_… or sk_live_…"/></div>
                 <button className="btn" disabled={saving || !paystackIntegration.secret}>{saving ? "Saving…" : "Save Paystack connection"}</button>
               </form>{integrationConnected("paystack") && <button className="btn secondary" disabled={saving} onClick={() => disconnectIntegration("paystack")}>Disconnect Paystack</button>}
+            </section>
+            <section className="integration-card">
+              <div className="integration-title"><h3>Optional built-in checkout — Flutterwave</h3><span className={"pill " + (integrationConnected("flutterwave") ? "green" : "gray")}>{integrationConnected("flutterwave") ? "Connected" : "Not connected"}</span></div>
+              <p className="sub">Connect this business’s Flutterwave secret key. NexaCRM verifies completed transactions against the invoice before recording payment. Supported currencies depend on the merchant account and Flutterwave availability.</p>
+              <form onSubmit={e => { e.preventDefault(); void saveIntegration("flutterwave", flutterwaveIntegration); }}>
+                <div className="field"><label>Flutterwave secret key</label><input type="password" autoComplete="new-password" required value={flutterwaveIntegration.secret} onChange={e => setFlutterwaveIntegration({ secret: e.target.value })} placeholder="FLWSECK_TEST-…-X or FLWSECK-…-X"/></div>
+                <button className="btn" disabled={saving || !flutterwaveIntegration.secret}>{saving ? "Saving…" : "Save Flutterwave connection"}</button>
+              </form>{integrationConnected("flutterwave") && <button className="btn secondary" disabled={saving} onClick={() => disconnectIntegration("flutterwave")}>Disconnect Flutterwave</button>}
             </section>
           </div>
         </div>
