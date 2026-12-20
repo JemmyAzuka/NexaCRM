@@ -12,10 +12,10 @@ type Profile = { id: string; workspace_id: string; full_name: string; role: stri
 type StaffMember = { id: string; full_name: string; role: string; is_active: boolean; created_at: string };
 type StaffInvitation = { id: string; email: string; role: string; invited_user_id: string | null; created_at: string; expires_at: string };
 type Invoice = { id: string; customer_id: string; invoice_number: string; amount: number; currency: string; status: string; due_date: string | null; created_at: string; customers: { name: string; company: string } | null };
-type Customer = { id: string; name: string; company: string; email: string | null; phone?: string | null; status: "active" | "prospect" | "inactive"; lifetime_value: number };
+type Customer = { id: string; name: string; company: string; email: string | null; phone?: string | null; whatsapp_opt_in?: boolean; status: "active" | "prospect" | "inactive"; lifetime_value: number };
 type Lead = { id: string; contact_name: string; company: string; value: number; stage: "new" | "qualified" | "proposal" | "negotiation" | "won" | "lost" };
 type Task = { id: string; title: string; due_at: string | null; status: "open" | "in_progress" | "done" };
-type Communication = { id: string; channel: "email" | "whatsapp"; recipient: string; subject: string | null; body: string; status: string; provider_reference: string | null; created_at: string; customers: { name: string } | null };
+type Communication = { id: string; channel: "email" | "whatsapp"; direction: "inbound" | "outbound"; recipient: string; subject: string | null; body: string; status: string; provider_reference: string | null; created_at: string; customers: { name: string } | null };
 type AuthMode = "signin" | "signup";
 const money = (n: number) => new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN", maximumFractionDigits: 0 }).format(Number(n || 0));
 const stages: Lead["stage"][] = ["new", "qualified", "proposal", "negotiation", "won", "lost"];
@@ -33,7 +33,9 @@ export default function Home() {
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [paymentTotals, setPaymentTotals] = useState<Record<string, number>>({});
   const [communications, setCommunications] = useState<Communication[]>([]);
-  const [messageForm, setMessageForm] = useState({ customer_id: "", channel: "email" as "email" | "whatsapp", subject: "", message: "" });
+  const [messageForm, setMessageForm] = useState({ customer_id: "", channel: "email" as "email" | "whatsapp", message_type: "text" as "text" | "template", subject: "", message: "", template_name: "", language_code: "en", template_parameters: "" });
+  const [whatsappNumber, setWhatsappNumber] = useState<{phone_number_id:string;display_phone_number:string|null}|null>(null);
+  const [whatsappSetup, setWhatsappSetup] = useState({phone_number_id:"",display_phone_number:""});
   const [invoiceForm, setInvoiceForm] = useState({ customer_id: "", amount: "", due_date: "" });
   const [paymentForm, setPaymentForm] = useState({ invoice_id: "", amount: "", reference: "" });
   const [inviteForm, setInviteForm] = useState({ name: "", email: "", role: "sales_agent" });
@@ -46,7 +48,7 @@ export default function Home() {
   const [authForm, setAuthForm] = useState({ name: "", workspace: "", email: "", password: "" });
   const [query, setQuery] = useState("");
   const [modal, setModal] = useState<"customer" | "lead" | "task" | "invite" | "invoice" | "payment" | null>(null);
-  const [form, setForm] = useState({ name: "", company: "", email: "", phone: "", value: "", title: "", due: "" });
+  const [form, setForm] = useState({ name: "", company: "", email: "", phone: "", whatsapp_opt_in: false, value: "", title: "", due: "" });
 
   const loadWorkspace = useCallback(async (userId: string) => {
     if (!supabase) return;
@@ -58,7 +60,7 @@ export default function Home() {
     }
     setProfile(p as Profile);
     const [c, l, t, team, invites, invoiceRows, paymentRows, messageRows] = await Promise.all([
-      supabase.from("customers").select("id,name,company,email,phone,status,lifetime_value").order("created_at", { ascending: false }),
+      supabase.from("customers").select("id,name,company,email,phone,whatsapp_opt_in,status,lifetime_value").order("created_at", { ascending: false }),
       supabase.from("leads").select("id,contact_name,company,value,stage").order("created_at", { ascending: false }),
       supabase.from("tasks").select("id,title,due_at,status").order("created_at", { ascending: false }),
       supabase.from("profiles").select("id,full_name,role,is_active,created_at").eq("workspace_id", p.workspace_id).order("created_at", { ascending: true }),
@@ -67,7 +69,7 @@ export default function Home() {
         : Promise.resolve({ data: [], error: null }),
       supabase.from("invoices").select("id,customer_id,invoice_number,amount,currency,status,due_date,created_at,customers(name,company)").order("created_at", { ascending: false }),
       supabase.from("payments").select("invoice_id,amount,status"),
-      supabase.from("communication_logs").select("id,channel,recipient,subject,body,status,provider_reference,created_at,customers(name)").order("created_at", { ascending: false }).limit(50)
+      supabase.from("communication_logs").select("id,channel,direction,recipient,subject,body,status,provider_reference,created_at,customers(name)").order("created_at", { ascending: false }).limit(50)
     ]);
     const dataError = c.error || l.error || t.error || team.error || invites.error || invoiceRows.error || paymentRows.error || messageRows.error;
     if (dataError) setError(dataError.message);
@@ -78,6 +80,11 @@ export default function Home() {
     setInvitations((invites.data || []) as StaffInvitation[]);
     setInvoices((invoiceRows.data || []) as unknown as Invoice[]);
     setCommunications((messageRows.data || []) as unknown as Communication[]);
+    if (["admin","super_admin"].includes(p.role)) {
+      const { data: wa } = await supabase.from("workspace_whatsapp_numbers").select("phone_number_id,display_phone_number").maybeSingle();
+      setWhatsappNumber(wa || null);
+      if (wa) setWhatsappSetup({ phone_number_id: wa.phone_number_id, display_phone_number: wa.display_phone_number || "" });
+    }
     const totals: Record<string, number> = {};
     (paymentRows.data || []).filter((p: { invoice_id: string; amount: number; status: string }) => p.status === "paid").forEach((p: { invoice_id: string; amount: number }) => { totals[p.invoice_id] = (totals[p.invoice_id] || 0) + Number(p.amount); });
     setPaymentTotals(totals);
@@ -189,11 +196,12 @@ export default function Home() {
     e.preventDefault();
     if (!supabase || !user) return;
     setSaving(true); setError(""); setNotice("");
-    const { data, error: sendError } = await supabase.functions.invoke("send-customer-message", { body: messageForm });
+    const payload = { ...messageForm, template_parameters: messageForm.template_parameters.split("\n").map(x => x.trim()).filter(Boolean) };
+    const { data, error: sendError } = await supabase.functions.invoke("send-customer-message", { body: payload });
     if (sendError || data?.error || !data?.ok) setError(data?.error || sendError?.message || "Could not send this message.");
     else {
       setNotice((messageForm.channel === "email" ? "Email" : "WhatsApp message") + " accepted by the provider.");
-      setMessageForm({ ...messageForm, subject: "", message: "" });
+      setMessageForm({ ...messageForm, subject: "", message: "", template_parameters: "" });
       await loadWorkspace(user.id);
     }
     setSaving(false);
@@ -258,14 +266,14 @@ export default function Home() {
     setSaving(true); setError("");
     let result: { error: { message: string } | null };
     if (modal === "customer") {
-      result = await supabase.from("customers").insert({ workspace_id: profile.workspace_id, owner_id: user.id, name: form.name.trim(), company: form.company.trim(), email: form.email.trim() || null, phone: form.phone.trim() || null, lifetime_value: Number(form.value) || 0, status: "prospect" });
+      result = await supabase.from("customers").insert({ workspace_id: profile.workspace_id, owner_id: user.id, name: form.name.trim(), company: form.company.trim(), email: form.email.trim() || null, phone: form.phone.trim() || null, whatsapp_opt_in: form.whatsapp_opt_in, lifetime_value: Number(form.value) || 0, status: "prospect" });
     } else if (modal === "lead") {
       result = await supabase.from("leads").insert({ workspace_id: profile.workspace_id, owner_id: user.id, contact_name: form.name.trim(), company: form.company.trim(), value: Number(form.value) || 0, stage: "new" });
     } else {
       result = await supabase.from("tasks").insert({ workspace_id: profile.workspace_id, assigned_to: user.id, title: form.title.trim(), due_at: form.due ? new Date(form.due + "T12:00:00").toISOString() : null, status: "open" });
     }
     if (result.error) setError(result.error.message);
-    else { setModal(null); setForm({ name: "", company: "", email: "", phone: "", value: "", title: "", due: "" }); await loadWorkspace(user.id); }
+    else { setModal(null); setForm({ name: "", company: "", email: "", phone: "", whatsapp_opt_in: false, value: "", title: "", due: "" }); await loadWorkspace(user.id); }
     setSaving(false);
   }
 
@@ -324,7 +332,7 @@ export default function Home() {
           {invoices.map(inv => { const paid = paymentTotals[inv.id] || 0; const balance = Math.max(0, Number(inv.amount) - paid); const overdue = inv.due_date && new Date(inv.due_date + "T23:59:59") < new Date() && balance > 0 && inv.status !== "void"; const status = inv.status === "paid" || balance <= 0 ? "paid" : overdue ? "overdue" : inv.status; return <tr key={inv.id}><td><strong>{inv.invoice_number}</strong></td><td>{inv.customers?.name || "Customer"}</td><td>{inv.due_date ? new Date(inv.due_date + "T00:00:00").toLocaleDateString() : "—"}</td><td>{money(Number(inv.amount))}</td><td>{money(paid)}</td><td><span className={"pill " + (status === "paid" ? "green" : status === "overdue" ? "red" : "orange")}>{nice(status)}</span></td><td>{canManageFinance && balance > 0 && inv.status !== "void" ? <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}><button className="btn secondary" disabled={saving} onClick={() => startPaystackPayment(inv.id)}>Pay online</button><button className="btn secondary" onClick={() => { setPaymentForm({ invoice_id: inv.id, amount: String(balance), reference: "" }); setModal("payment"); }}>Record payment</button></div> : "—"}</td></tr>; })}
         </tbody></table>{!invoices.length && <div className="empty">No invoices yet. Create your first invoice.</div>}</div></div>
       </>}
-      {tab === "Messages" && <><div className="page-card"><h2 className="section-title">Send a customer message</h2><p className="sub" style={{ marginBottom: 16 }}>Send an email or WhatsApp message to a saved customer. Delivery depends on your provider account and its messaging rules.</p><form onSubmit={sendCustomerMessage}><div className="form-row"><div className="field"><label>Customer</label><select required value={messageForm.customer_id} onChange={e => setMessageForm({ ...messageForm, customer_id: e.target.value })}><option value="">Choose a customer</option>{customers.map(c => <option key={c.id} value={c.id}>{c.name}{c.company ? " · " + c.company : ""}</option>)}</select></div><div className="field"><label>Channel</label><select value={messageForm.channel} onChange={e => setMessageForm({ ...messageForm, channel: e.target.value as "email" | "whatsapp" })}><option value="email">Email</option><option value="whatsapp">WhatsApp</option></select></div></div>{messageForm.channel === "email" && <div className="field"><label>Email subject</label><input required maxLength={180} value={messageForm.subject} onChange={e => setMessageForm({ ...messageForm, subject: e.target.value })} placeholder="A quick update from our team"/></div>}<div className="field"><label>Message</label><textarea required rows={6} maxLength={messageForm.channel === "whatsapp" ? 4096 : 20000} value={messageForm.message} onChange={e => setMessageForm({ ...messageForm, message: e.target.value })} placeholder="Write your message…"/></div>{messageForm.channel === "whatsapp" && <p className="sub" style={{ marginBottom: 12 }}>WhatsApp free-form text can be sent only during the 24-hour customer service window after the customer messages your business. Outside that window, an approved WhatsApp template is required. Only message customers who have agreed to be contacted.</p>}<button className="btn" disabled={saving || !messageForm.customer_id || !messageForm.message.trim()}>{saving ? "Sending…" : "Send message"}</button></form></div><div className="page-card" style={{ marginTop: 16 }}><h2 className="section-title">Recent messages</h2><div className="table-wrap"><table><thead><tr><th>Customer</th><th>Channel</th><th>Recipient</th><th>Message</th><th>Status</th><th>Sent</th></tr></thead><tbody>{communications.map(m => <tr key={m.id}><td>{m.customers?.name || "Customer"}</td><td>{nice(m.channel)}</td><td>{m.recipient}</td><td style={{ maxWidth: 260 }}><div>{m.subject || m.body}</div><div className="sub">{m.body.slice(0, 90)}{m.body.length > 90 ? "…" : ""}</div></td><td><span className={"pill " + (m.status === "sent" ? "green" : "red")}>{nice(m.status)}</span></td><td>{new Date(m.created_at).toLocaleString()}</td></tr>)}</tbody></table>{!communications.length && <div className="empty">No messages sent from NexaCRM yet.</div>}</div></div></>}
+      {tab === "Messages" && <>{["admin","super_admin"].includes(profile?.role || "") && <div className="page-card" style={{ marginBottom: 16 }}><h2 className="section-title">WhatsApp business connection</h2><p className="sub" style={{ marginBottom: 12 }}>{whatsappNumber ? "Connected phone number ID: " + whatsappNumber.phone_number_id : "Connect your Meta WhatsApp Cloud API phone number to receive and send messages."}</p><form onSubmit={async e => { e.preventDefault(); if (!supabase) return; setSaving(true); setError(""); const { data, error: connectError } = await supabase.functions.invoke("configure-whatsapp-number", { body: whatsappSetup }); if (connectError || data?.error || !data?.ok) setError(data?.error || connectError?.message || "Could not connect WhatsApp."); else { setWhatsappNumber(data); setNotice("WhatsApp business number connected."); } setSaving(false); }}><div className="form-row"><div className="field"><label>WhatsApp Phone Number ID</label><input required value={whatsappSetup.phone_number_id} onChange={e => setWhatsappSetup({ ...whatsappSetup, phone_number_id: e.target.value })} placeholder="Meta Phone Number ID"/></div><div className="field"><label>Display phone number</label><input value={whatsappSetup.display_phone_number} onChange={e => setWhatsappSetup({ ...whatsappSetup, display_phone_number: e.target.value })} placeholder="+234 800 000 0000"/></div></div><button className="btn" disabled={saving}>{saving ? "Connecting…" : whatsappNumber ? "Update WhatsApp number" : "Connect WhatsApp number"}</button></form></div>}<div className="page-card"><h2 className="section-title">Send a customer message</h2><p className="sub" style={{ marginBottom: 16 }}>Send an email or WhatsApp message to a saved customer. Delivery depends on your provider account and its messaging rules.</p><form onSubmit={sendCustomerMessage}><div className="form-row"><div className="field"><label>Customer</label><select required value={messageForm.customer_id} onChange={e => setMessageForm({ ...messageForm, customer_id: e.target.value })}><option value="">Choose a customer</option>{customers.map(c => <option key={c.id} value={c.id}>{c.name}{c.company ? " · " + c.company : ""}</option>)}</select></div><div className="field"><label>Channel</label><select value={messageForm.channel} onChange={e => setMessageForm({ ...messageForm, channel: e.target.value as "email" | "whatsapp" })}><option value="email">Email</option><option value="whatsapp">WhatsApp</option></select></div></div>{messageForm.channel === "email" && <div className="field"><label>Email subject</label><input required maxLength={180} value={messageForm.subject} onChange={e => setMessageForm({ ...messageForm, subject: e.target.value })} placeholder="A quick update from our team"/></div>}{messageForm.channel === "whatsapp" && <div className="field"><label>WhatsApp message type</label><select value={messageForm.message_type} onChange={e => setMessageForm({ ...messageForm, message_type: e.target.value as "text" | "template" })}><option value="text">Free-form text (24-hour window)</option><option value="template">Approved template</option></select></div>}{messageForm.channel === "whatsapp" && messageForm.message_type === "template" ? <><div className="form-row"><div className="field"><label>Approved template name</label><input required value={messageForm.template_name} onChange={e => setMessageForm({ ...messageForm, template_name: e.target.value })} placeholder="appointment_reminder"/></div><div className="field"><label>Language code</label><input required value={messageForm.language_code} onChange={e => setMessageForm({ ...messageForm, language_code: e.target.value })} placeholder="en or en_US"/></div></div><div className="field"><label>Body parameters (one per line, in template order)</label><textarea rows={4} value={messageForm.template_parameters} onChange={e => setMessageForm({ ...messageForm, template_parameters: e.target.value })} placeholder={"Ada\nTuesday\n10:00 AM"}/></div><p className="sub">The template must already be approved in WhatsApp Manager. Match the parameter order and language exactly.</p></> : <div className="field"><label>Message</label><textarea required rows={6} maxLength={messageForm.channel === "whatsapp" ? 4096 : 20000} value={messageForm.message} onChange={e => setMessageForm({ ...messageForm, message: e.target.value })} placeholder="Write your message…"/></div>}{messageForm.channel === "whatsapp" && <p className="sub" style={{ marginBottom: 12 }}>WhatsApp messages can be sent only to customers who have opted in. Free-form text is limited to the 24-hour customer service window; approved templates can be used outside it.</p>}<button className="btn" disabled={saving || !messageForm.customer_id || (messageForm.channel === "email" ? !messageForm.message.trim() || !messageForm.subject.trim() : messageForm.message_type === "template" ? !messageForm.template_name.trim() : !messageForm.message.trim())}>{saving ? "Sending…" : "Send message"}</button></form></div><div className="page-card" style={{ marginTop: 16 }}><h2 className="section-title">Recent messages</h2><div className="table-wrap"><table><thead><tr><th>Customer</th><th>Direction</th><th>Channel</th><th>Recipient</th><th>Message</th><th>Status</th><th>Sent</th></tr></thead><tbody>{communications.map(m => <tr key={m.id}><td>{m.customers?.name || "Unknown sender"}</td><td>{nice(m.direction)}</td><td>{nice(m.channel)}</td><td>{m.recipient}</td><td style={{ maxWidth: 260 }}><div>{m.subject || m.body}</div><div className="sub">{m.body.slice(0, 90)}{m.body.length > 90 ? "…" : ""}</div></td><td><span className={"pill " + (["sent","received","delivered","read"].includes(m.status) ? "green" : "red")}>{nice(m.status)}</span></td><td>{new Date(m.created_at).toLocaleString()}</td></tr>)}</tbody></table>{!communications.length && <div className="empty">No messages yet. Inbound WhatsApp replies will appear here after the webhook is connected.</div>}</div></div></>}
       {tab === "Staff" && <><div className="toolbar"><div className="eyebrow">Manage workspace access and staff roles.</div><button className="btn" style={{ marginLeft: "auto" }} onClick={() => { setError(""); setNotice(""); setModal("invite"); }}><UserPlus size={15}/> Invite staff</button></div>
         <div className="page-card"><h2 className="section-title">Team members ({staff.length})</h2><div className="table-wrap"><table><thead><tr><th>Team member</th><th>Role</th><th>Access</th><th>Joined</th><th>Action</th></tr></thead><tbody>
           {staff.map(member => <tr key={member.id}><td><div className="person">{member.full_name || "Team member"}</div><div className="sub">{member.id === user.id ? "You" : member.id.slice(0, 8)}</div></td>
