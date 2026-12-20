@@ -15,7 +15,7 @@ Deno.serve(async (req: Request) => {
   });
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
 
-  const token = (req.headers.get("Authorization") || "").replace(/^Bearer\\s+/i, "");
+  const token = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
   if (!token) return json({ error: "Sign in to invite staff." }, 401);
   const url = Deno.env.get("SUPABASE_URL");
   const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
@@ -38,7 +38,7 @@ Deno.serve(async (req: Request) => {
   const email = (body.email || "").trim().toLowerCase();
   const fullName = (body.full_name || "").trim().slice(0, 120);
   const role = body.role || "sales_agent";
-  if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || email.length > 254) {
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
     return json({ error: "Enter a valid email address." }, 400);
   }
   if (!allowedRoles.includes(role)) return json({ error: "Choose a valid staff role." }, 400);
