@@ -180,6 +180,45 @@ export default function Home() {
     setSaving(false);
   }
 
+  async function startPaystackPayment(invoiceId: string) {
+    if (!supabase || !canManageFinance) return;
+    setSaving(true); setError(""); setNotice("");
+    const { data, error: initError } = await supabase.functions.invoke("initialize-paystack-payment", {
+      body: { invoice_id: invoiceId }
+    });
+    if (initError || data?.error || !data?.authorization_url) {
+      setError(data?.error || initError?.message || "Could not start Paystack checkout.");
+      setSaving(false);
+      return;
+    }
+    window.location.assign(data.authorization_url);
+  }
+
+  useEffect(() => {
+    if (!supabase || !user?.id) return;
+    const params = new URLSearchParams(window.location.search);
+    const reference = params.get("reference");
+    const invoiceId = params.get("paystack_invoice");
+    if (!reference || !invoiceId) return;
+    window.history.replaceState({}, "", window.location.pathname);
+    let cancelled = false;
+    setSaving(true); setError(""); setNotice("Verifying your Paystack payment…");
+    supabase.functions.invoke("verify-paystack-payment", {
+      body: { invoice_id: invoiceId, reference }
+    }).then(async ({ data, error: verifyError }) => {
+      if (cancelled) return;
+      if (verifyError || data?.error || !data?.ok) {
+        setNotice("");
+        setError(data?.error || verifyError?.message || "Payment verification could not be completed.");
+      } else {
+        setNotice("Paystack payment verified and applied to the invoice.");
+        await loadWorkspace(user.id);
+      }
+      setSaving(false);
+    });
+    return () => { cancelled = true; };
+  }, [supabase, user?.id, loadWorkspace]);
+
   async function recordPayment(e: FormEvent) {
     e.preventDefault();
     if (!supabase || !user || !canManageFinance) return;
@@ -263,7 +302,7 @@ export default function Home() {
       {tab === "Invoices" && <><div className="toolbar"><div className="eyebrow">Invoices and payments for your workspace.</div>{canManageFinance && <button className="btn" style={{ marginLeft: "auto" }} onClick={() => { setInvoiceForm({ customer_id: customers[0]?.id || "", amount: "", due_date: "" }); setModal("invoice"); }}><Plus size={15}/> Create invoice</button>}</div>
         <section className="stats"><Stat label="Invoices" value={String(invoices.length)} foot="All workspace invoices"/><Stat label="Invoiced" value={money(invoices.reduce((sum, inv) => sum + Number(inv.amount), 0))} foot="Total invoice value"/><Stat label="Collected" value={money(Object.values(paymentTotals).reduce((a, b) => a + b, 0))} foot="Recorded payments"/><Stat label="Outstanding" value={money(invoices.filter(i => i.status !== "void").reduce((sum, inv) => sum + Math.max(0, Number(inv.amount) - (paymentTotals[inv.id] || 0)), 0))} foot="Remaining balances"/></section>
         <div className="page-card"><div className="table-wrap"><table><thead><tr><th>Invoice</th><th>Customer</th><th>Due date</th><th>Amount</th><th>Paid</th><th>Status</th><th>Action</th></tr></thead><tbody>
-          {invoices.map(inv => { const paid = paymentTotals[inv.id] || 0; const balance = Math.max(0, Number(inv.amount) - paid); const overdue = inv.due_date && new Date(inv.due_date + "T23:59:59") < new Date() && balance > 0 && inv.status !== "void"; const status = inv.status === "paid" || balance <= 0 ? "paid" : overdue ? "overdue" : inv.status; return <tr key={inv.id}><td><strong>{inv.invoice_number}</strong></td><td>{inv.customers?.name || "Customer"}</td><td>{inv.due_date ? new Date(inv.due_date + "T00:00:00").toLocaleDateString() : "—"}</td><td>{money(Number(inv.amount))}</td><td>{money(paid)}</td><td><span className={"pill " + (status === "paid" ? "green" : status === "overdue" ? "red" : "orange")}>{nice(status)}</span></td><td>{canManageFinance && balance > 0 && inv.status !== "void" ? <button className="btn secondary" onClick={() => { setPaymentForm({ invoice_id: inv.id, amount: String(balance), reference: "" }); setModal("payment"); }}>Record payment</button> : "—"}</td></tr>; })}
+          {invoices.map(inv => { const paid = paymentTotals[inv.id] || 0; const balance = Math.max(0, Number(inv.amount) - paid); const overdue = inv.due_date && new Date(inv.due_date + "T23:59:59") < new Date() && balance > 0 && inv.status !== "void"; const status = inv.status === "paid" || balance <= 0 ? "paid" : overdue ? "overdue" : inv.status; return <tr key={inv.id}><td><strong>{inv.invoice_number}</strong></td><td>{inv.customers?.name || "Customer"}</td><td>{inv.due_date ? new Date(inv.due_date + "T00:00:00").toLocaleDateString() : "—"}</td><td>{money(Number(inv.amount))}</td><td>{money(paid)}</td><td><span className={"pill " + (status === "paid" ? "green" : status === "overdue" ? "red" : "orange")}>{nice(status)}</span></td><td>{canManageFinance && balance > 0 && inv.status !== "void" ? <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}><button className="btn secondary" disabled={saving} onClick={() => startPaystackPayment(inv.id)}>Pay online</button><button className="btn secondary" onClick={() => { setPaymentForm({ invoice_id: inv.id, amount: String(balance), reference: "" }); setModal("payment"); }}>Record payment</button></div> : "—"}</td></tr>; })}
         </tbody></table>{!invoices.length && <div className="empty">No invoices yet. Create your first invoice.</div>}</div></div>
       </>}
       {tab === "Staff" && <><div className="toolbar"><div className="eyebrow">Manage workspace access and staff roles.</div><button className="btn" style={{ marginLeft: "auto" }} onClick={() => { setError(""); setNotice(""); setModal("invite"); }}><UserPlus size={15}/> Invite staff</button></div>
