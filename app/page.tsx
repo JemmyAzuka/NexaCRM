@@ -33,7 +33,8 @@ export default function Home() {
   const [integrationStatus, setIntegrationStatus] = useState<IntegrationStatus[]>([]);
   const [emailIntegration, setEmailIntegration] = useState({ secret: "", from_email: "" });
   const [whatsappIntegration, setWhatsappIntegration] = useState({ secret: "", phone_number_id: "", display_phone_number: "", graph_version: "v26.0" });
-  const [paystackIntegration, setPaystackIntegration] = useState({ secret: "" });\n  const [flutterwaveIntegration, setFlutterwaveIntegration] = useState({ secret: "" });
+  const [paystackIntegration, setPaystackIntegration] = useState({ secret: "" });
+  const [flutterwaveIntegration, setFlutterwaveIntegration] = useState({ secret: "" });
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [leads, setLeads] = useState<Lead[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
