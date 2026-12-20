@@ -9,6 +9,7 @@ create table if not exists private.workspace_integrations (
   primary key (workspace_id, provider),
   unique (secret_id)
 );
+create index if not exists workspace_integrations_connected_by_idx on private.workspace_integrations(connected_by);
 alter table private.workspace_integrations enable row level security;
 create policy workspace_integrations_service_role_access on private.workspace_integrations for all to service_role using (true) with check (true);
 revoke all on private.workspace_integrations from public, anon, authenticated;
