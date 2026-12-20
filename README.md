@@ -1,20 +1,21 @@
 # NexaCRM
 
-A responsive CRM workspace for business teams, built with Next.js and Supabase.
+A responsive, multi-tenant CRM SaaS foundation for businesses and their teams, built with Next.js, Supabase and PostgreSQL.
 
-## Connected features
+## Features implemented
 
+- Public account registration; each new business gets an isolated workspace
 - Supabase email/password sign-up, sign-in and sign-out
-- New account setup creates a separate workspace and assigns its creator the initial admin role
-- Shared customer records, sales leads and tasks stored in PostgreSQL
-- Workspace-level Row Level Security policies
-- Customer search, lead stage updates and task completion
-- Admin-only staff invitation emails, workspace role management and account deactivation
-- Invitation acceptance automatically provisions the invited user in the inviting workspace
-- Overview metrics and basic reports
-- NGN invoices, manual payment records and Paystack online checkout
-- Customer email and WhatsApp messaging with workspace-scoped communication history
-- Nigerian naira (NGN) as the default currency
+- Workspace-scoped customers, leads, tasks, invoices, payments and activity
+- PostgreSQL Row Level Security for tenant data isolation
+- Staff invitations, roles, activation and deactivation
+- Sales pipeline, dashboard metrics and basic reports
+- Invoices, manual payment records and Paystack checkout for NGN invoices
+- Customer email and WhatsApp messaging, consent checks and communication history
+- Scheduled email and approved WhatsApp template messages
+- Lead, invoice and inactive-lead task automations
+- Workspace currency selection
+- Tenant-specific Resend, Meta WhatsApp Cloud API and Paystack connections
 - Responsive desktop and mobile-browser layout
 
 ## Run locally
@@ -32,54 +33,61 @@ npm run dev
 
 Open http://localhost:3000.
 
-The Supabase project URL and publishable key are already listed in `.env.example`. Publishable keys are intended for browser use; never put a Supabase secret or service-role key in a `NEXT_PUBLIC_` variable.
+The Supabase project URL and publishable key are listed in `.env.example`. Publishable keys are intended for browser use; never put a Supabase secret or service-role key in a `NEXT_PUBLIC_` variable.
 
 ## Supabase project
 
 - Project: NexaCRM
 - Project reference: `eityouqodufhqccwtgxc`
 - URL: https://eityouqodufhqccwtgxc.supabase.co
-- Database currency default: NGN
+- Default workspace currency: NGN
 
-The database contains workspaces, profiles, customers, leads, tasks, invoices, payments and activity logs. Row Level Security is enabled on all public application tables. Workspace membership policies are active. The signup trigger in `supabase/migrations/20261220000000_bootstrap_workspace_on_signup.sql` creates a workspace and first admin profile for each new account; the role is assigned by the database and is not taken from editable signup metadata.
+The database stores workspaces, profiles, customers, leads, tasks, invoices, payments, communications and automation rules. Workspace membership policies are active. A database signup trigger creates a new workspace and initial admin profile for each public signup. Invited staff join the inviting workspace rather than creating a separate one.
 
-## Current limits
+## Provider connections for each business
 
-The live app syncs customers, leads, tasks, invoices and payments. Finance users can create NGN invoices, record offline payments and start Paystack Checkout. WhatsApp inbound messages, approved template messaging, workspace phone-number mapping, consent tracking, stage-triggered lead follow-up tasks and scheduled invoice/lead reminder tasks are implemented. Scheduled rules run daily at 9:00 AM Lagos time and create deduplicated team tasks for invoices due soon, overdue invoices and inactive leads; they do not send customer messages. Scheduled outbound campaigns, chatbot flows, advanced reporting, audit workflows and native mobile apps remain future work. Staff invitations and basic administration are implemented; email delivery still depends on the Supabase Auth email provider and SMTP configuration.
+Workspace admins open **Settings → Business provider connections** and connect the accounts owned by their business:
 
-Staff invitation and administration endpoints live in `supabase/functions/invite-staff` and `supabase/functions/manage-staff`. Paystack endpoints live in `supabase/functions/initialize-paystack-payment` and `supabase/functions/verify-paystack-payment`. Customer messaging is handled by `supabase/functions/send-customer-message`; configure a workspace phone number with `supabase/functions/configure-whatsapp-number`; inbound events are received by `supabase/functions/whatsapp-webhook`. Lead-stage follow-up rules live in `public.follow_up_rules` and create tasks through a database trigger. Scheduled rules live in `public.scheduled_task_rules`; a `pg_cron` job calls the private task generator daily. Customer sending and WhatsApp-number configuration require a valid user JWT and perform workspace checks server-side. The inbound webhook disables Supabase JWT verification and validates Meta's HMAC signature before processing events. Configure a production SMTP provider in Supabase Auth for reliable invitation delivery. Add `PAYSTACK_SECRET_KEY` in Supabase Dashboard → Edge Functions → Secrets. Start with a Paystack test secret (`sk_test_...`) and switch to the live secret only after successful test transactions and business verification. Never add the Paystack secret to frontend environment variables or source control.
+- **Email:** Resend API key and a sender address verified by Resend.
+- **WhatsApp:** Meta WhatsApp Business access token, Phone Number ID and Graph API version.
+- **Payments:** Paystack secret key (test or live).
 
-For email, add `RESEND_API_KEY` and `RESEND_FROM_EMAIL` as Edge Function secrets; the sender must be permitted by your Resend account (verify your domain before production use). For WhatsApp Cloud API, add `WHATSAPP_ACCESS_TOKEN` and a workspace-specific WhatsApp Phone Number ID in the Messages section (no global phone-number secret is needed); optionally set `WHATSAPP_GRAPH_VERSION` (defaults to `v26.0`). Keep all provider tokens in Supabase secrets, not in the browser or repository. WhatsApp free-form text is subject to Meta's 24-hour customer-service window; outside it, use an approved template. Obtain customer consent before sending messages. NexaCRM records the WhatsApp opt-in flag per customer and blocks WhatsApp sends when it is not enabled. For inbound webhooks, set `WHATSAPP_APP_SECRET` and `WHATSAPP_WEBHOOK_VERIFY_TOKEN` in Supabase Function Secrets, then set the Meta callback URL to `https://eityouqodufhqccwtgxc.supabase.co/functions/v1/whatsapp-webhook`, subscribe to the `messages` webhook field, and subscribe your app to the relevant WhatsApp Business Account. The Graph API version can be set with `WHATSAPP_GRAPH_VERSION` (currently defaults to `v26.0`).
+Provider credentials are stored encrypted with Supabase Vault. The browser can submit a credential to the integration manager, but saved credentials are never returned to the app. Each workspace has a separate credential record. Do not put tenant provider keys in GitHub, frontend environment variables or chat.
 
+Paystack online checkout currently supports NGN invoices only. Other workspace currencies can be used for CRM records and invoices, with payments recorded manually until additional provider/currency support is implemented. A Paystack business must be verified before live processing.
 
+WhatsApp free-form text is subject to Meta's 24-hour customer-service window; outside it, use an approved template. Obtain customer consent before sending messages. NexaCRM blocks WhatsApp sends unless the customer's opt-in flag is enabled.
 
-For scheduled outbound customer messages, the Messages tab lets staff queue email and approved WhatsApp templates for a future time. A database worker checks the queue every five minutes. Scheduled WhatsApp sends require an approved template and the customer's recorded opt-in; free-form WhatsApp text is not queued.
+## Platform operations
 
-To activate the worker, create a long random token (for example, run `openssl rand -hex 32` on your own computer). Add it as `CRON_SECRET` in [Supabase Edge Function Secrets](https://supabase.com/dashboard/project/eityouqodufhqccwtgxc/functions/secrets), then store the same value in Supabase Vault by running this once in the SQL Editor:
+The following are platform-level settings, not information that each NexaCRM customer needs to supply:
 
-```sql
-select vault.create_secret(
-  'PASTE_THE_SAME_CRON_SECRET_HERE',
-  'nexacrm_cron_secret',
-  'NexaCRM scheduled message worker authorization'
-)
-where not exists (
-  select 1 from vault.secrets where name = 'nexacrm_cron_secret'
-);
-```
+- Supabase project credentials and hosting configuration.
+- `CRON_SECRET` for authorizing the scheduled-message worker.
+- `WHATSAPP_APP_SECRET` and `WHATSAPP_WEBHOOK_VERIFY_TOKEN` for the Meta webhook endpoint. These belong to the NexaCRM Meta app/webhook configuration, not to individual workspace WhatsApp tokens.
 
-Do not paste the token into chat, frontend environment variables or GitHub. The cron job sends this dedicated token to the protected `process-scheduled-messages` Edge Function; the worker uses its server-side Supabase credentials internally. The project URL and publishable key are already stored in Vault. The worker sends queued messages only after this token and the relevant Resend or WhatsApp provider secrets are configured. The worker runs every five minutes and claims each scheduled message once; interrupted sends are marked failed after 15 minutes rather than retried automatically, so check the provider before scheduling a replacement.
+To activate scheduled customer messaging, generate a long random token on the platform operator's own computer (for example, `openssl rand -hex 32`). Add it as `CRON_SECRET` in [Supabase Edge Function Secrets](https://supabase.com/dashboard/project/eityouqodufhqccwtgxc/functions/secrets), then store the same value in Supabase Vault under the name `nexacrm_cron_secret` using the SQL Editor. Never put it in frontend settings or source control.
 
-Email confirmation behavior depends on the Supabase Auth settings. If confirmation is enabled, new users must confirm their email before signing in.
+The scheduled-message worker checks the queue every five minutes. It claims each scheduled message once; interrupted sends are marked failed after 15 minutes rather than retried automatically. Check the provider dashboard before scheduling a replacement.
 
-## Deployment
+For inbound WhatsApp events, configure the Meta callback URL as:
 
-This is a Next.js app and can be deployed to a compatible Node.js host or Vercel. Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` in the deployment environment. No hosted deployment URL has been created yet.
+`https://eityouqodufhqccwtgxc.supabase.co/functions/v1/whatsapp-webhook`
+
+Set the platform Meta app secret and webhook verification token in Edge Function Secrets, subscribe to the `messages` webhook field, and subscribe the Meta app to the relevant WhatsApp Business Account. The per-workspace WhatsApp Phone Number ID mapping is updated when a business saves its WhatsApp connection.
+
+Supabase Auth invitation and confirmation email delivery also requires a production SMTP provider configured in Supabase Auth.
+
+## Deployment and verification
+
+The project has a GitHub Actions workflow that installs dependencies and runs a Next.js production build on pushes. The latest build is being checked. No public deployment URL has been created yet.
+
+Before production launch, complete end-to-end tests for signup, workspace isolation, staff invitations, tenant credential save/read/disconnect, email and WhatsApp sends, scheduled messages, Paystack test transactions, backups, monitoring, rate limits, and abuse protection. Native mobile apps, subscription billing, legal documents and production deployment remain to be completed.
 
 ## Security notes
 
 - Never expose a Supabase secret or service-role key in browser code or the repository.
-- Keep tenant isolation and permissions enforced in PostgreSQL RLS, not only in the interface.
-- Paystack transactions are initialized and verified server-side. A payment is recorded only after Paystack confirms `data.status = success`, NGN currency and the exact expected amount.
-- Review payment, privacy, messaging and data-retention workflows before enabling those integrations.
-- The repository changes have not yet been run through a local production build; run `npm run build` before deployment.
+- Keep tenant isolation enforced by PostgreSQL RLS and server-side workspace checks.
+- Provider credentials are stored in Vault and read by server-side Edge Functions only.
+- Paystack payments are verified server-side before being recorded.
+- Review privacy, consent, retention and support workflows before opening public registration at scale.
