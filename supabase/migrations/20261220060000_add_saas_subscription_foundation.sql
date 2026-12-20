@@ -77,7 +77,8 @@ returns trigger language plpgsql security definer set search_path='' as $$
 declare wid uuid; plan_row public.billing_plans%rowtype; sub_row public.workspace_subscriptions%rowtype; used_count bigint; cap integer; resource_label text;
 begin
  wid:=coalesce(new.workspace_id,(select p.workspace_id from public.profiles p where p.id=new.id));
- select s,p into sub_row,plan_row from public.workspace_subscriptions s join public.billing_plans p on p.id=s.plan_id where s.workspace_id=wid;
+ select * into sub_row from public.workspace_subscriptions s where s.workspace_id=wid;
+ if found then select * into plan_row from public.billing_plans p where p.id=sub_row.plan_id; end if;
  if not found then raise exception 'Workspace subscription is not configured'; end if;
  if sub_row.status not in ('active','trialing') then raise exception 'Workspace subscription is not active'; end if;
  if tg_table_name='customers' then cap:=plan_row.max_customers;resource_label:='customer';
