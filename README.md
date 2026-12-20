@@ -17,6 +17,8 @@ A responsive, multi-tenant CRM SaaS foundation for businesses and their teams, b
 - Workspace currency selection
 - Tenant-specific Resend, Meta WhatsApp Cloud API, Paystack, Flutterwave and Stripe credentials
 - Responsive desktop and mobile-browser layout
+- SaaS subscription foundation with Free, Starter, Growth and Scale plans, workspace entitlements and usage caps
+- Workspace billing screen, Stripe subscription checkout and customer billing portal
 
 ## Run locally
 
@@ -101,3 +103,19 @@ Workspace admins can connect their own Flutterwave secret key in Workspace Setti
 ## Native Stripe checkout
 
 Each workspace admin can connect a Stripe secret key and webhook signing secret under **Settings → Business provider connections**. Stripe Checkout is created server-side for the invoice’s remaining balance and currency. The redirect verification and signed webhook both validate the invoice/workspace and expected amount; payment recording is idempotent across both paths. Configure the Stripe webhook endpoint shown in Settings and subscribe to `checkout.session.completed` and `checkout.session.async_payment_succeeded`. No platform-wide Stripe account is used.
+
+## SaaS subscriptions and platform billing
+
+Every new workspace is assigned the Free plan automatically. The initial plan catalogue contains Free, Starter, Growth and Scale tiers. Database triggers enforce customer, lead, staff and active automation limits; outbound email and WhatsApp sends are checked against the workspace's monthly message allowance. Workspace members can view their current plan, while only workspace admins can start or manage billing.
+
+Paid checkout is deliberately disabled until the NexaCRM platform owner configures the platform's own Stripe billing account. These are platform operations credentials, separate from the Stripe keys that businesses connect for collecting their customers' invoice payments:
+
+- Set Edge Function secrets `NEXACRM_STRIPE_SECRET_KEY`, `NEXACRM_STRIPE_WEBHOOK_SECRET`, and `NEXACRM_APP_URL` in Supabase. `NEXACRM_APP_URL` must be the deployed HTTPS app origin.
+- Create recurring monthly and annual Stripe Prices for Starter, Growth and Scale.
+- Populate `stripe_monthly_price_id`, `stripe_yearly_price_id`, `monthly_amount_minor`, and `yearly_amount_minor` in `public.billing_plans` with those Stripe Price IDs and amounts in each plan's currency.
+- Configure the platform Stripe webhook endpoint as `https://eityouqodufhqccwtgxc.supabase.co/functions/v1/stripe-billing-webhook`.
+- Subscribe to `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid`, and `invoice.payment_failed`.
+
+The webhook verifies Stripe signatures, claims events idempotently, and updates workspace subscription state from Stripe's subscription record. Cancellation at period end preserves paid access through the paid period; when a subscription ends, the workspace returns to the Free tier. The customer billing portal is used to update payment methods and cancel or manage an existing subscription.
+
+Plan prices have intentionally not been invented. Until platform Stripe credentials, recurring Price IDs and the deployed app URL are configured, paid plan buttons remain unavailable and workspaces can use the Free plan. Subscription checkout has not yet been tested against a live or sandbox platform Stripe account.
