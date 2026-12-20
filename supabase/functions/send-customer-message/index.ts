@@ -47,7 +47,7 @@ Deno.serve(async(req:Request)=>{
    ? {messaging_product:"whatsapp",recipient_type:"individual",to:recipient,type:"template",template:{name:templateName,language:{code:language},...(params.length?{components:[{type:"body",parameters:params.map(text=>({type:"text",text}))}]}:{})}}
    : {messaging_product:"whatsapp",recipient_type:"individual",to:recipient,type:"text",text:{preview_url:false,body:message}};
   if(messageType==="template")loggedBody="Template: "+templateName+" ("+language+")"+(params.length?" — "+params.join(" | "):"");
-  const version=Deno.env.get("WHATSAPP_GRAPH_VERSION")||"v27.0";
+  const version=Deno.env.get("WHATSAPP_GRAPH_VERSION")||"v26.0";
   const response=await fetch("https://graph.facebook.com/"+version+"/"+encodeURIComponent(account.phone_number_id)+"/messages",{method:"POST",headers:{Authorization:"Bearer "+accessToken,"Content-Type":"application/json"},body:JSON.stringify(payload)});
   const result=await response.json().catch(()=>({}));delivered=response.ok&&!!result.messages?.[0]?.id;providerReference=result.messages?.[0]?.id||null;if(!delivered)providerError=result.error?.message||"WhatsApp Cloud API rejected the message.";
  }
