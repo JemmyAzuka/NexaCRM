@@ -134,20 +134,22 @@ export default function Home() {
   async function changeStaffRole(memberId: string, role: string) {
     if (!supabase || !user) return;
     setError("");
-    const { error: roleError } = await supabase.rpc("change_workspace_member_role", {
-      target_member_id: memberId, new_role: role
+    const { data, error: roleError } = await supabase.functions.invoke("manage-staff", {
+      body: { action: "change_role", member_id: memberId, role }
     });
     if (roleError) setError(roleError.message);
+    else if (data?.error) setError(data.error);
     else await loadWorkspace(user.id);
   }
 
   async function setStaffActive(memberId: string, active: boolean) {
     if (!supabase || !user) return;
     setError("");
-    const { error: activeError } = await supabase.rpc("set_workspace_member_active", {
-      target_member_id: memberId, make_active: active
+    const { data, error: activeError } = await supabase.functions.invoke("manage-staff", {
+      body: { action: "set_active", member_id: memberId, active }
     });
     if (activeError) setError(activeError.message);
+    else if (data?.error) setError(data.error);
     else await loadWorkspace(user.id);
   }
 
