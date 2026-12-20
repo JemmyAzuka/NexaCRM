@@ -31,6 +31,7 @@ export default function Home() {
   const supabase = getSupabaseClient();
   const [user, setUser] = useState<{ id: string; email?: string } | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
+  const [isPlatformAdmin, setIsPlatformAdmin] = useState(false);
   const [billingPlans, setBillingPlans] = useState<BillingPlan[]>([]);
   const [subscription, setSubscription] = useState<WorkspaceSubscription | null>(null);
   const [currency, setCurrency] = useState("NGN");
@@ -79,6 +80,8 @@ export default function Home() {
       setProfile(null); setLoading(false); return;
     }
     setProfile(p as Profile);
+    const { data: platformAccess } = await supabase.functions.invoke("platform-admin", { body: { action: "status" } });
+    setIsPlatformAdmin(!!platformAccess?.is_platform_admin);
     const [{ data: subscriptionRow }, { data: plansData }] = await Promise.all([
       supabase.from("workspace_subscriptions").select("status,billing_interval,current_period_end,cancel_at_period_end,stripe_customer_id,billing_plans(name,code,max_staff,max_customers,max_leads,monthly_message_limit,max_automations)").eq("workspace_id", p.workspace_id).maybeSingle(),
       supabase.from("billing_plans").select("id,code,name,description,currency,monthly_amount_minor,yearly_amount_minor,max_staff,max_customers,max_leads,monthly_message_limit,max_automations,is_free").order("sort_order")
@@ -152,7 +155,7 @@ export default function Home() {
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
       const next = session?.user;
       setUser(next ? { id: next.id, email: next.email } : null);
-      if (!next) { setProfile(null); setCustomers([]); setLeads([]); setTasks([]); setLoading(false); }
+      if (!next) { setProfile(null); setIsPlatformAdmin(false); setCustomers([]); setLeads([]); setTasks([]); setLoading(false); }
     });
     return () => { active = false; listener.subscription.unsubscribe(); };
   }, [supabase]);
@@ -607,7 +610,7 @@ export default function Home() {
   const invoiceRows = invoices.map(renderInvoiceRow);
 
   return <div className="shell">
-    <aside className="sidebar"><div className="brand">nexa<span>crm.</span></div><div className="nav-label">Workspace</div><nav className="nav-list">{nav.map(n => <button key={n.name} className={"nav-item " + (tab === n.name ? "active" : "")} onClick={() => { setTab(n.name); setQuery(""); }}><n.icon size={17}/>{n.name}</button>)}</nav><div className="side-bottom"><div className="nav-item"><div className="avatar">{(profile?.full_name || user.email || "U").slice(0, 1).toUpperCase()}</div><div>{profile?.full_name || user.email}<div className="sub" style={{ color: "#9ba9c2" }}>{nice(profile?.role || "member")}</div></div></div><button className="nav-item" onClick={signOut}><LogOut size={16}/>Sign out</button></div></aside>
+    <aside className="sidebar"><div className="brand">nexa<span>crm.</span></div><div className="nav-label">Workspace</div><nav className="nav-list">{nav.map(n => <button key={n.name} className={"nav-item " + (tab === n.name ? "active" : "")} onClick={() => { setTab(n.name); setQuery(""); }}><n.icon size={17}/>{n.name}</button>)}{isPlatformAdmin && <a href="/platform-admin" className="nav-item"><ShieldCheck size={17}/>Platform Admin</a>}</nav><div className="side-bottom"><div className="nav-item"><div className="avatar">{(profile?.full_name || user.email || "U").slice(0, 1).toUpperCase()}</div><div>{profile?.full_name || user.email}<div className="sub" style={{ color: "#9ba9c2" }}>{nice(profile?.role || "member")}</div></div></div><button className="nav-item" onClick={signOut}><LogOut size={16}/>Sign out</button></div></aside>
     <main className="main"><header className="topbar"><div><div className="eyebrow">{profile?.full_name ? "Workspace / " + tab : tab}</div><h1>{tab === "Overview" ? "Your business at a glance" : tab}</h1></div><div className="user"><button className="btn secondary" onClick={() => user && loadWorkspace(user.id)} aria-label="Refresh data"><RefreshCw size={15}/></button><div className="avatar">{(profile?.full_name || user.email || "U").slice(0, 1).toUpperCase()}</div><span>{profile?.full_name || user.email}</span></div></header>
       {error && <div className="alert error" style={{ marginBottom: 16 }}>{error}</div>}{notice && <div className="alert" style={{ marginBottom: 16 }}>{notice}</div>}
       {loading ? <div className="loading"><LoaderCircle className="spin"/> Loading your workspace…</div> : <>
