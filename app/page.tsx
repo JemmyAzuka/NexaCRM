@@ -1,62 +1,181 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { LayoutDashboard, Users, KanbanSquare, CheckSquare, ChartNoAxesCombined, Settings, Plus, Search, Bell, X, ArrowUpRight, CircleDollarSign, UserRound, Clock3, Mail, Menu } from "lucide-react";
+import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import {
+  LayoutDashboard, Users, KanbanSquare, CheckSquare, ChartNoAxesCombined,
+  Plus, Search, LogOut, X, CircleDollarSign, LoaderCircle, RefreshCw
+} from "lucide-react";
+import { getSupabaseClient } from "@/lib/supabase";
 
-type Customer = { id:number; name:string; company:string; email:string; status:string; value:number };
-type Lead = { id:number; name:string; company:string; value:number; stage:string };
-type Task = { id:number; title:string; due:string; done:boolean };
-const initialCustomers:Customer[]=[
- {id:1,name:"Amara Okafor",company:"Northstar Foods",email:"amara@northstar.ng",status:"Active",value:1850000},
- {id:2,name:"David Bello",company:"Bello Technologies",email:"david@bello.ng",status:"Prospect",value:920000},
- {id:3,name:"Zainab Musa",company:"Musa Retail Group",email:"zainab@musa.ng",status:"Active",value:2450000},
- {id:4,name:"Chidi Eze",company:"Eze Logistics",email:"chidi@eze.ng",status:"Inactive",value:460000}
-];
-const initialLeads:Lead[]=[
- {id:1,name:"Ifeoma Nwosu",company:"Cedar Consulting",value:3200000,stage:"New"},
- {id:2,name:"Tunde Adebayo",company:"Apex Distribution",value:1850000,stage:"Qualified"},
- {id:3,name:"Mariam Yusuf",company:"BrightPath Schools",value:2750000,stage:"Proposal"},
- {id:4,name:"Emeka Obi",company:"Orbit Ventures",value:4100000,stage:"Negotiation"}
-];
-const initialTasks:Task[]=[
- {id:1,title:"Follow up with Northstar Foods",due:"Today",done:false},
- {id:2,title:"Send proposal to Apex Distribution",due:"Today",done:false},
- {id:3,title:"Review monthly sales report",due:"Tomorrow",done:true},
- {id:4,title:"Schedule Cedar Consulting demo",due:"Dec 23",done:false}
-];
-const money=(n:number)=>new Intl.NumberFormat("en-NG",{style:"currency",currency:"NGN",maximumFractionDigits:0}).format(n);
-type Tab="Overview"|"Customers"|"Pipeline"|"Tasks"|"Reports";
-export default function Home(){
- const [tab,setTab]=useState<Tab>("Overview");
- const [customers,setCustomers]=useState<Customer[]>(initialCustomers);
- const [leads,setLeads]=useState<Lead[]>(initialLeads);
- const [tasks,setTasks]=useState<Task[]>(initialTasks);
- const [query,setQuery]=useState("");
- const [modal,setModal]=useState<"customer"|"lead"|"task"|null>(null);
- const [form,setForm]=useState({name:"",company:"",email:"",value:"",title:"",due:"Today"});
- useEffect(()=>{try{const saved=localStorage.getItem("nexa-crm-v1");if(saved){const d=JSON.parse(saved);setCustomers(d.customers??initialCustomers);setLeads(d.leads??initialLeads);setTasks(d.tasks??initialTasks)}}catch{}},[]);
- useEffect(()=>{try{localStorage.setItem("nexa-crm-v1",JSON.stringify({customers,leads,tasks}))}catch{}},[customers,leads,tasks]);
- const filtered=useMemo(()=>customers.filter(c=>(c.name+" "+c.company+" "+c.email).toLowerCase().includes(query.toLowerCase())),[customers,query]);
- const pipelineValue=leads.reduce((s,l)=>s+l.value,0);
- const nav=[{name:"Overview" as Tab,icon:LayoutDashboard},{name:"Customers" as Tab,icon:Users},{name:"Pipeline" as Tab,icon:KanbanSquare},{name:"Tasks" as Tab,icon:CheckSquare},{name:"Reports" as Tab,icon:ChartNoAxesCombined}];
- function save(){if(modal==="customer"&&form.name.trim()){setCustomers(v=>[{id:Date.now(),name:form.name,company:form.company,email:form.email,status:"Prospect",value:Number(form.value)||0},...v])}if(modal==="lead"&&form.name.trim()){setLeads(v=>[{id:Date.now(),name:form.name,company:form.company,value:Number(form.value)||0,stage:"New"},...v])}if(modal==="task"&&form.title.trim()){setTasks(v=>[{id:Date.now(),title:form.title,due:form.due,done:false},...v])}setForm({name:"",company:"",email:"",value:"",title:"",due:"Today"});setModal(null)}
- return <div className="shell">
-  <aside className="sidebar"><div className="brand">nexa<span>crm.</span></div><div className="nav-label">Workspace</div><nav className="nav-list">{nav.map(n=><button key={n.name} className={"nav-item "+(tab===n.name?"active":"")} onClick={()=>{setTab(n.name);setQuery("")}}><n.icon size={17}/>{n.name}</button>)}</nav><div className="side-bottom"><button className="nav-item"><Settings size={17}/>Settings</button><div className="nav-item" style={{marginTop:14}}><div className="avatar">JA</div><div>Workspace admin<div className="sub" style={{color:"#9ba9c2"}}>Administrator</div></div></div></div></aside>
-  <main className="main"><header className="topbar"><div><div className="eyebrow">Workspace / {tab}</div><h1>{tab==="Overview"?"Good morning":tab}</h1></div><div className="user"><button className="btn secondary" aria-label="Notifications"><Bell size={15}/></button><div className="avatar">JA</div><span>Admin</span></div></header>
-  {tab==="Overview"&&<><div className="eyebrow">Here’s what’s happening with your business today.</div><section className="stats">
-   <Stat icon={<Users size={17}/>} label="Total customers" value={String(customers.length)} foot="Across your workspace"/>
-   <Stat icon={<CircleDollarSign size={17}/>} label="Pipeline value" value={money(pipelineValue)} foot="Potential deal value"/>
-   <Stat icon={<CheckSquare size={17}/>} label="Open tasks" value={String(tasks.filter(t=>!t.done).length)} foot="Tasks still to complete"/>
-   <Stat icon={<ChartNoAxesCombined size={17}/>} label="Active leads" value={String(leads.length)} foot="In your sales pipeline"/>
-  </section><div className="content-grid"><section className="card"><h2 className="section-title">Recent customers</h2><CustomerTable customers={customers.slice(0,5)}/><button className="btn secondary" style={{marginTop:14}} onClick={()=>setTab("Customers")}>View all customers <ArrowUpRight size={13}/></button></section><section className="card"><h2 className="section-title">Tasks & reminders</h2><TaskList tasks={tasks.slice(0,5)} toggle={id=>setTasks(v=>v.map(t=>t.id===id?{...t,done:!t.done}:t))}/><button className="btn secondary" style={{marginTop:14}} onClick={()=>setTab("Tasks")}>View all tasks</button></section></div></>}
-  {tab==="Customers"&&<><div className="toolbar"><div style={{position:"relative",flex:1}}><Search size={15} style={{position:"absolute",left:12,top:11,color:"#8995a9"}}/><input className="search" style={{paddingLeft:36,width:"100%"}} placeholder="Search customers..." value={query} onChange={e=>setQuery(e.target.value)}/></div><button className="btn" onClick={()=>setModal("customer")}><Plus size={15}/> Add customer</button></div><div className="page-card"><CustomerTable customers={filtered} empty="No customers match your search."/></div></>}
-  {tab==="Pipeline"&&<><div className="toolbar"><div className="eyebrow">Track deals from first contact to close.</div><button className="btn" style={{marginLeft:"auto"}} onClick={()=>setModal("lead")}><Plus size={15}/> Add lead</button></div><div className="pipeline">{["New","Qualified","Proposal","Negotiation"].map(stage=><div className="stage" key={stage}><div className="stage-head">{stage}<span>{leads.filter(l=>l.stage===stage).length}</span></div>{leads.filter(l=>l.stage===stage).map(l=><div className="lead" key={l.id}><strong>{l.name}</strong><small>{l.company}</small><p style={{fontWeight:700,margin:"10px 0"}}>{money(l.value)}</p><select aria-label={"Move "+l.name} value={l.stage} onChange={e=>setLeads(v=>v.map(x=>x.id===l.id?{...x,stage:e.target.value}:x))} style={{width:"100%",border:"1px solid #e8edf5",borderRadius:6,padding:6,fontSize:11}}>{["New","Qualified","Proposal","Negotiation","Won","Lost"].map(s=><option key={s}>{s}</option>)}</select></div>)}</div>)}</div></>}
-  {tab==="Tasks"&&<><div className="toolbar"><div className="eyebrow">Keep your follow-ups and next steps moving.</div><button className="btn" style={{marginLeft:"auto"}} onClick={()=>setModal("task")}><Plus size={15}/> Add task</button></div><div className="page-card"><TaskList tasks={tasks} toggle={id=>setTasks(v=>v.map(t=>t.id===id?{...t,done:!t.done}:t))}/></div></>}
-  {tab==="Reports"&&<><div className="stats"><Stat label="Customer records" value={String(customers.length)} foot="All saved customers"/><Stat label="Total customer value" value={money(customers.reduce((s,c)=>s+c.value,0))} foot="Recorded customer value"/><Stat label="Pipeline value" value={money(pipelineValue)} foot="Open sales opportunities"/><Stat label="Tasks completed" value={String(tasks.filter(t=>t.done).length)} foot={"Of "+tasks.length+" total tasks"}/></div><div className="content-grid"><section className="card"><h2 className="section-title">Pipeline by stage</h2>{["New","Qualified","Proposal","Negotiation","Won","Lost"].map(s=><div key={s} style={{marginBottom:15}}><div style={{display:"flex",justifyContent:"space-between",fontSize:12}}><span>{s}</span><b>{leads.filter(l=>l.stage===s).length} leads</b></div><div className="bar"><span style={{width:(leads.length?leads.filter(l=>l.stage===s).length/leads.length*100:0)+"%"}}/></div></div>)}</section><section className="card"><h2 className="section-title">Customer status</h2>{["Active","Prospect","Inactive"].map(s=><div key={s} className="activity"><div className="dot"/><div style={{flex:1}}>{s}<small>{customers.filter(c=>c.status===s).length} customers</small></div><b>{customers.length?Math.round(customers.filter(c=>c.status===s).length/customers.length*100):0}%</b></div>)}</section></div></>}
-  </main>
-  {modal&&<div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setModal(null)}}><div className="modal"><div className="modal-head"><h2>{modal==="customer"?"Add customer":modal==="lead"?"Add sales lead":"Create task"}</h2><button className="close" onClick={()=>setModal(null)}><X/></button></div>{modal==="task"?<><div className="field" style={{marginBottom:13}}><label>Task title</label><input autoFocus value={form.title} onChange={e=>setForm({...form,title:e.target.value})} placeholder="What needs to be done?"/></div><div className="field" style={{marginBottom:18}}><label>Due date</label><select value={form.due} onChange={e=>setForm({...form,due:e.target.value})}><option>Today</option><option>Tomorrow</option><option>This week</option><option>Next week</option></select></div></>:<><div className="form-row"><div className="field"><label>Contact name</label><input autoFocus value={form.name} onChange={e=>setForm({...form,name:e.target.value})} placeholder="Full name"/></div><div className="field"><label>Company</label><input value={form.company} onChange={e=>setForm({...form,company:e.target.value})} placeholder="Company name"/></div></div>{modal==="customer"&&<div className="field" style={{marginBottom:12}}><label>Email address</label><input type="email" value={form.email} onChange={e=>setForm({...form,email:e.target.value})} placeholder="name@company.com"/></div>}<div className="field" style={{marginBottom:18}}><label>{modal==="lead"?"Deal value (₦)":"Customer value (₦)"}</label><input type="number" value={form.value} onChange={e=>setForm({...form,value:e.target.value})} placeholder="0"/></div></>}<div style={{display:"flex",justifyContent:"flex-end",gap:8}}><button className="btn secondary" onClick={()=>setModal(null)}>Cancel</button><button className="btn" onClick={save}>Save {modal}</button></div></div></div>}
- </div>
+type Tab = "Overview" | "Customers" | "Pipeline" | "Tasks" | "Reports";
+type Profile = { id: string; workspace_id: string; full_name: string; role: string };
+type Customer = { id: string; name: string; company: string; email: string | null; status: "active" | "prospect" | "inactive"; lifetime_value: number };
+type Lead = { id: string; contact_name: string; company: string; value: number; stage: "new" | "qualified" | "proposal" | "negotiation" | "won" | "lost" };
+type Task = { id: string; title: string; due_at: string | null; status: "open" | "in_progress" | "done" };
+type AuthMode = "signin" | "signup";
+const money = (n: number) => new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN", maximumFractionDigits: 0 }).format(Number(n || 0));
+const stages: Lead["stage"][] = ["new", "qualified", "proposal", "negotiation", "won", "lost"];
+const nice = (s: string) => s.replaceAll("_", " ").replace(/\b\w/g, c => c.toUpperCase());
+
+export default function Home() {
+  const supabase = getSupabaseClient();
+  const [user, setUser] = useState<{ id: string; email?: string } | null>(null);
+  const [profile, setProfile] = useState<Profile | null>(null);
+  const [customers, setCustomers] = useState<Customer[]>([]);
+  const [leads, setLeads] = useState<Lead[]>([]);
+  const [tasks, setTasks] = useState<Task[]>([]);
+  const [tab, setTab] = useState<Tab>("Overview");
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [authMode, setAuthMode] = useState<AuthMode>("signin");
+  const [authForm, setAuthForm] = useState({ name: "", workspace: "", email: "", password: "" });
+  const [query, setQuery] = useState("");
+  const [modal, setModal] = useState<"customer" | "lead" | "task" | null>(null);
+  const [form, setForm] = useState({ name: "", company: "", email: "", value: "", title: "", due: "" });
+
+  const loadWorkspace = useCallback(async (userId: string) => {
+    if (!supabase) return;
+    setLoading(true); setError("");
+    const { data: p, error: profileError } = await supabase.from("profiles").select("id,workspace_id,full_name,role").eq("id", userId).single();
+    if (profileError || !p?.workspace_id) {
+      setError("Your account is signed in, but its workspace profile was not found. Contact your workspace administrator.");
+      setProfile(null); setLoading(false); return;
+    }
+    setProfile(p as Profile);
+    const [c, l, t] = await Promise.all([
+      supabase.from("customers").select("id,name,company,email,status,lifetime_value").order("created_at", { ascending: false }),
+      supabase.from("leads").select("id,contact_name,company,value,stage").order("created_at", { ascending: false }),
+      supabase.from("tasks").select("id,title,due_at,status").order("created_at", { ascending: false })
+    ]);
+    const dataError = c.error || l.error || t.error;
+    if (dataError) setError(dataError.message);
+    setCustomers((c.data || []) as Customer[]);
+    setLeads((l.data || []) as Lead[]);
+    setTasks((t.data || []) as Task[]);
+    setLoading(false);
+  }, [supabase]);
+
+  useEffect(() => {
+    if (!supabase) { setLoading(false); return; }
+    supabase.auth.getUser().then(({ data }) => {
+      if (data.user) { setUser({ id: data.user.id, email: data.user.email }); void loadWorkspace(data.user.id); }
+      else setLoading(false);
+    });
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      const next = session?.user;
+      setUser(next ? { id: next.id, email: next.email } : null);
+      if (next) { void loadWorkspace(next.id); }
+      else { setProfile(null); setCustomers([]); setLeads([]); setTasks([]); setLoading(false); }
+    });
+    return () => listener.subscription.unsubscribe();
+  }, [supabase, loadWorkspace]);
+
+  const filtered = useMemo(() => customers.filter(c => (c.name + " " + c.company + " " + (c.email || "")).toLowerCase().includes(query.toLowerCase())), [customers, query]);
+  const pipelineValue = leads.filter(l => !["won", "lost"].includes(l.stage)).reduce((sum, l) => sum + Number(l.value), 0);
+
+  async function authenticate(e: FormEvent) {
+    e.preventDefault();
+    if (!supabase) return;
+    setSaving(true); setError(""); setNotice("");
+    if (authMode === "signup") {
+      const { data, error: authError } = await supabase.auth.signUp({
+        email: authForm.email, password: authForm.password,
+        options: { data: { full_name: authForm.name, workspace_name: authForm.workspace || (authForm.name + "'s workspace") } }
+      });
+      if (authError) setError(authError.message);
+      else if (data.session) setNotice("Your workspace is ready. Loading your CRM…");
+      else setNotice("Check your email to confirm your account, then sign in.");
+    } else {
+      const { error: authError } = await supabase.auth.signInWithPassword({ email: authForm.email, password: authForm.password });
+      if (authError) setError(authError.message);
+    }
+    setSaving(false);
+  }
+
+  async function signOut() { if (supabase) await supabase.auth.signOut(); }
+
+  async function saveRecord(e: FormEvent) {
+    e.preventDefault();
+    if (!supabase || !profile || !user) return;
+    setSaving(true); setError("");
+    let result: { error: { message: string } | null };
+    if (modal === "customer") {
+      result = await supabase.from("customers").insert({ workspace_id: profile.workspace_id, owner_id: user.id, name: form.name.trim(), company: form.company.trim(), email: form.email.trim() || null, lifetime_value: Number(form.value) || 0, status: "prospect" });
+    } else if (modal === "lead") {
+      result = await supabase.from("leads").insert({ workspace_id: profile.workspace_id, owner_id: user.id, contact_name: form.name.trim(), company: form.company.trim(), value: Number(form.value) || 0, stage: "new" });
+    } else {
+      result = await supabase.from("tasks").insert({ workspace_id: profile.workspace_id, assigned_to: user.id, title: form.title.trim(), due_at: form.due ? new Date(form.due + "T12:00:00").toISOString() : null, status: "open" });
+    }
+    if (result.error) setError(result.error.message);
+    else { setModal(null); setForm({ name: "", company: "", email: "", value: "", title: "", due: "" }); await loadWorkspace(user.id); }
+    setSaving(false);
+  }
+
+  async function moveLead(id: string, stage: Lead["stage"]) {
+    if (!supabase || !user) return;
+    const { error: updateError } = await supabase.from("leads").update({ stage, updated_at: new Date().toISOString() }).eq("id", id);
+    if (updateError) setError(updateError.message); else await loadWorkspace(user.id);
+  }
+  async function toggleTask(task: Task) {
+    if (!supabase || !user) return;
+    const { error: updateError } = await supabase.from("tasks").update({ status: task.status === "done" ? "open" : "done" }).eq("id", task.id);
+    if (updateError) setError(updateError.message); else await loadWorkspace(user.id);
+  }
+
+  if (!supabase) return <main className="auth-shell"><section className="auth-card"><div className="brand auth-brand">nexa<span>crm.</span></div><h1>Connect your Supabase project</h1><p>Add the project URL and publishable key to your local <code>.env.local</code> file, then restart the app.</p><pre>NEXT_PUBLIC_SUPABASE_URL=https://eityouqodufhqccwtgxc.supabase.co{"\n"}NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=your_publishable_key</pre></section></main>;
+
+  if (!user) return <main className="auth-shell"><section className="auth-card">
+    <div className="brand auth-brand">nexa<span>crm.</span></div><div className="eyebrow">YOUR BUSINESS, IN ONE PLACE</div>
+    <h1>{authMode === "signin" ? "Welcome back" : "Create your workspace"}</h1>
+    <p className="auth-sub">{authMode === "signin" ? "Sign in to continue to your NexaCRM workspace." : "Set up your company workspace and invite your team later."}</p>
+    <form onSubmit={authenticate} className="auth-form">
+      {authMode === "signup" && <><label>Your full name<input required value={authForm.name} onChange={e => setAuthForm({ ...authForm, name: e.target.value })} autoComplete="name" placeholder="e.g. Ada Okafor"/></label><label>Workspace name<input value={authForm.workspace} onChange={e => setAuthForm({ ...authForm, workspace: e.target.value })} placeholder="Your company name"/></label></>}
+      <label>Email address<input required type="email" value={authForm.email} onChange={e => setAuthForm({ ...authForm, email: e.target.value })} autoComplete="email" placeholder="you@company.com"/></label>
+      <label>Password<input required minLength={8} type="password" value={authForm.password} onChange={e => setAuthForm({ ...authForm, password: e.target.value })} autoComplete={authMode === "signin" ? "current-password" : "new-password"} placeholder="At least 8 characters"/></label>
+      {error && <div className="alert error">{error}</div>}{notice && <div className="alert">{notice}</div>}
+      <button className="btn auth-submit" disabled={saving}>{saving ? "Please wait…" : authMode === "signin" ? "Sign in" : "Create account"}</button>
+    </form>
+    <div className="auth-switch">{authMode === "signin" ? "New to NexaCRM?" : "Already have an account?"} <button onClick={() => { setAuthMode(authMode === "signin" ? "signup" : "signin"); setError(""); setNotice(""); }}> {authMode === "signin" ? "Create an account" : "Sign in"}</button></div>
+    <div className="secure-note">Secure sign-in powered by Supabase Auth</div>
+  </section></main>;
+
+  const nav: { name: Tab; icon: typeof LayoutDashboard }[] = [
+    { name: "Overview", icon: LayoutDashboard }, { name: "Customers", icon: Users },
+    { name: "Pipeline", icon: KanbanSquare }, { name: "Tasks", icon: CheckSquare },
+    { name: "Reports", icon: ChartNoAxesCombined }
+  ];
+
+  return <div className="shell">
+    <aside className="sidebar"><div className="brand">nexa<span>crm.</span></div><div className="nav-label">Workspace</div><nav className="nav-list">{nav.map(n => <button key={n.name} className={"nav-item " + (tab === n.name ? "active" : "")} onClick={() => { setTab(n.name); setQuery(""); }}><n.icon size={17}/>{n.name}</button>)}</nav><div className="side-bottom"><div className="nav-item"><div className="avatar">{(profile?.full_name || user.email || "U").slice(0, 1).toUpperCase()}</div><div>{profile?.full_name || user.email}<div className="sub" style={{ color: "#9ba9c2" }}>{nice(profile?.role || "member")}</div></div></div><button className="nav-item" onClick={signOut}><LogOut size={16}/>Sign out</button></div></aside>
+    <main className="main"><header className="topbar"><div><div className="eyebrow">{profile?.full_name ? "Workspace / " + tab : tab}</div><h1>{tab === "Overview" ? "Your business at a glance" : tab}</h1></div><div className="user"><button className="btn secondary" onClick={() => user && loadWorkspace(user.id)} aria-label="Refresh data"><RefreshCw size={15}/></button><div className="avatar">{(profile?.full_name || user.email || "U").slice(0, 1).toUpperCase()}</div><span>{profile?.full_name || user.email}</span></div></header>
+      {error && <div className="alert error" style={{ marginBottom: 16 }}>{error}</div>}
+      {loading ? <div className="loading"><LoaderCircle className="spin"/> Loading your workspace…</div> : <>
+      {tab === "Overview" && <><div className="eyebrow">Live records from your shared workspace.</div><section className="stats">
+        <Stat icon={<Users size={17}/>} label="Total customers" value={String(customers.length)} foot="Saved in this workspace"/>
+        <Stat icon={<CircleDollarSign size={17}/>} label="Pipeline value" value={money(pipelineValue)} foot="Open opportunities"/>
+        <Stat icon={<CheckSquare size={17}/>} label="Open tasks" value={String(tasks.filter(t => t.status !== "done").length)} foot="Tasks to complete"/>
+        <Stat icon={<ChartNoAxesCombined size={17}/>} label="Active leads" value={String(leads.filter(l => !["won", "lost"].includes(l.stage)).length)} foot="Open sales opportunities"/>
+      </section><div className="content-grid"><section className="card"><h2 className="section-title">Recent customers</h2><CustomerTable customers={customers.slice(0, 5)}/><button className="btn secondary" style={{ marginTop: 14 }} onClick={() => setTab("Customers")}>View customers</button></section><section className="card"><h2 className="section-title">Tasks & reminders</h2><TaskList tasks={tasks.slice(0, 5)} toggle={toggleTask}/><button className="btn secondary" style={{ marginTop: 14 }} onClick={() => setTab("Tasks")}>View tasks</button></section></div></>}
+      {tab === "Customers" && <><div className="toolbar"><input className="search" style={{ flex: 1 }} placeholder="Search customers…" value={query} onChange={e => setQuery(e.target.value)}/><button className="btn" onClick={() => setModal("customer")}><Plus size={15}/> Add customer</button></div><div className="page-card"><CustomerTable customers={filtered}/></div></>}
+      {tab === "Pipeline" && <><div className="toolbar"><div className="eyebrow">Move deals through your sales stages.</div><button className="btn" style={{ marginLeft: "auto" }} onClick={() => setModal("lead")}><Plus size={15}/> Add lead</button></div><div className="pipeline">{stages.map(stage => <div className="stage" key={stage}><div className="stage-head">{nice(stage)}<span>{leads.filter(l => l.stage === stage).length}</span></div>{leads.filter(l => l.stage === stage).map(l => <div className="lead" key={l.id}><strong>{l.contact_name}</strong><small>{l.company}</small><p style={{ fontWeight: 700, margin: "10px 0" }}>{money(l.value)}</p><select aria-label={"Move " + l.contact_name} value={l.stage} onChange={e => moveLead(l.id, e.target.value as Lead["stage"])}>{stages.map(s => <option key={s} value={s}>{nice(s)}</option>)}</select></div>)}</div>)}</div></>}
+      {tab === "Tasks" && <><div className="toolbar"><div className="eyebrow">Shared follow-ups for your team.</div><button className="btn" style={{ marginLeft: "auto" }} onClick={() => setModal("task")}><Plus size={15}/> Add task</button></div><div className="page-card"><TaskList tasks={tasks} toggle={toggleTask}/></div></>}
+      {tab === "Reports" && <><section className="stats"><Stat label="Customer records" value={String(customers.length)} foot="All saved customers"/><Stat label="Customer value" value={money(customers.reduce((s, c) => s + Number(c.lifetime_value), 0))} foot="Recorded lifetime value"/><Stat label="Pipeline value" value={money(pipelineValue)} foot="Open opportunities"/><Stat label="Tasks completed" value={String(tasks.filter(t => t.status === "done").length)} foot={"Of " + tasks.length + " tasks"}/></section><div className="content-grid"><section className="card"><h2 className="section-title">Pipeline by stage</h2>{stages.map(s => <div key={s} style={{ marginBottom: 15 }}><div style={{ display: "flex", justifyContent: "space-between", fontSize: 12 }}><span>{nice(s)}</span><b>{leads.filter(l => l.stage === s).length} leads</b></div><div className="bar"><span style={{ width: (leads.length ? leads.filter(l => l.stage === s).length / leads.length * 100 : 0) + "%" }}/></div></div>)}</section><section className="card"><h2 className="section-title">Customer status</h2>{(["active", "prospect", "inactive"] as const).map(s => <div className="activity" key={s}><div className="dot"/><div style={{ flex: 1 }}>{nice(s)}<small>{customers.filter(c => c.status === s).length} customers</small></div><b>{customers.length ? Math.round(customers.filter(c => c.status === s).length / customers.length * 100) : 0}%</b></div>)}</section></div></>}
+      </>}
+    </main>
+    {modal && <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) setModal(null); }}><form className="modal" onSubmit={saveRecord}><div className="modal-head"><h2>{modal === "customer" ? "Add customer" : modal === "lead" ? "Add sales lead" : "Create task"}</h2><button type="button" className="close" onClick={() => setModal(null)}><X/></button></div>
+      {modal === "task" ? <><div className="field"><label>Task title</label><input required value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} placeholder="What needs to be done?"/></div><div className="field"><label>Due date</label><input type="date" value={form.due} onChange={e => setForm({ ...form, due: e.target.value })}/></div></> : <><div className="form-row"><div className="field"><label>Contact name</label><input required value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} placeholder="Full name"/></div><div className="field"><label>Company</label><input value={form.company} onChange={e => setForm({ ...form, company: e.target.value })} placeholder="Company name"/></div></div>{modal === "customer" && <div className="field"><label>Email address</label><input type="email" value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} placeholder="name@company.com"/></div>}<div className="field"><label>{modal === "lead" ? "Deal value (₦)" : "Customer value (₦)"}</label><input type="number" min="0" value={form.value} onChange={e => setForm({ ...form, value: e.target.value })} placeholder="0"/></div></>}
+      <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 18 }}><button type="button" className="btn secondary" onClick={() => setModal(null)}>Cancel</button><button className="btn" disabled={saving}>{saving ? "Saving…" : "Save"}</button></div></form></div>}
+  </div>;
 }
-function Stat({icon,label,value,foot}:{icon?:React.ReactNode;label:string;value:string;foot:string}){return <div className="card"><div className="stat-head"><span>{label}</span><span style={{color:"#5680ed"}}>{icon}</span></div><div className="stat-value">{value}</div><div className="stat-foot">{foot}</div></div>}
-function CustomerTable({customers,empty="No customers yet."}:{customers:Customer[];empty?:string}){return <div className="table-wrap"><table><thead><tr><th>Customer</th><th>Company</th><th>Status</th><th>Value</th></tr></thead><tbody>{customers.map(c=><tr key={c.id}><td><div className="person">{c.name}</div><div className="sub">{c.email}</div></td><td>{c.company}</td><td><span className={"pill "+(c.status==="Active"?"green":c.status==="Inactive"?"gray":"orange")}>{c.status}</span></td><td>{money(c.value)}</td></tr>)}</tbody></table>{!customers.length&&<div className="empty">{empty}</div>}</div>}
-function TaskList({tasks,toggle}:{tasks:Task[];toggle:(id:number)=>void}){return <div>{tasks.map(t=><div className={"task "+(t.done?"done":"")} key={t.id}><label><input type="checkbox" checked={t.done} onChange={()=>toggle(t.id)}/><span>{t.title}</span></label><small style={{color:"#8995a9"}}>{t.due}</small></div>)}{!tasks.length&&<div className="empty">No tasks yet. Add a task to get started.</div>}</div>}
+
+function Stat({ icon, label, value, foot }: { icon?: React.ReactNode; label: string; value: string; foot: string }) {
+  return <div className="card"><div className="stat-head"><span>{label}</span><span style={{ color: "#5680ed" }}>{icon}</span></div><div className="stat-value">{value}</div><div className="stat-foot">{foot}</div></div>;
+}
+function CustomerTable({ customers }: { customers: Customer[] }) {
+  return <div className="table-wrap"><table><thead><tr><th>Customer</th><th>Company</th><th>Status</th><th>Value</th></tr></thead><tbody>{customers.map(c => <tr key={c.id}><td><div className="person">{c.name}</div><div className="sub">{c.email || "—"}</div></td><td>{c.company || "—"}</td><td><span className={"pill " + (c.status === "active" ? "green" : c.status === "inactive" ? "gray" : "orange")}>{nice(c.status)}</span></td><td>{money(c.lifetime_value)}</td></tr>)}</tbody></table>{!customers.length && <div className="empty">No customers yet. Add your first customer to begin.</div>}</div>;
+}
+function TaskList({ tasks, toggle }: { tasks: Task[]; toggle: (task: Task) => void }) {
+  return <div>{tasks.map(t => <div className={"task " + (t.status === "done" ? "done" : "")} key={t.id}><label><input type="checkbox" checked={t.status === "done"} onChange={() => toggle(t)}/><span>{t.title}</span></label><small style={{ color: "#8995a9" }}>{t.due_at ? new Date(t.due_at).toLocaleDateString() : "No due date"}</small></div>)}{!tasks.length && <div className="empty">No tasks yet. Add a task to get started.</div>}</div>;
+}
