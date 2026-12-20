@@ -10,6 +10,8 @@ Deno.serve(async(req:Request)=>{
  const {data:auth,error:authError}=await admin.auth.getUser(token);if(authError||!auth.user)return json({error:"Your session is invalid."},401);
  const {data:profile}=await admin.from("profiles").select("workspace_id,role,is_active").eq("id",auth.user.id).maybeSingle();
  if(!profile?.workspace_id||!profile.is_active||!["admin","super_admin"].includes(profile.role))return json({error:"Only workspace admins can manage billing."},403);
+ const {data:workspaceState}=await admin.from("workspaces").select("status").eq("id",profile.workspace_id).maybeSingle();
+ if(workspaceState?.status!=="active")return json({error:"This workspace is suspended. Contact NexaCRM support to restore access."},403);
  const {data:sub}=await admin.from("workspace_subscriptions").select("stripe_customer_id").eq("workspace_id",profile.workspace_id).maybeSingle();
  if(!sub?.stripe_customer_id)return json({error:"No Stripe billing customer is linked to this workspace."},404);
  const form=new URLSearchParams();form.set("customer",sub.stripe_customer_id);form.set("return_url",appUrl.replace(/\/$/,"")+"/?tab=Billing");
