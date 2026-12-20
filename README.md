@@ -45,6 +45,8 @@ The database contains workspaces, profiles, customers, leads, tasks, invoices, p
 
 The live app currently syncs customers, leads and tasks. Invoices and payments have database tables but no user interface or payment gateway connection yet. WhatsApp Business, email campaigns, automations, advanced reporting, audit workflows and native mobile apps remain future work. Staff invitations and basic administration are implemented; email delivery still depends on the Supabase Auth email provider and SMTP configuration.
 
+Staff invitation and administration endpoints live in `supabase/functions/invite-staff` and `supabase/functions/manage-staff`. Both require a valid user JWT and perform role and workspace checks server-side. Configure a production SMTP provider in Supabase Auth for reliable invitation delivery.
+
 Email confirmation behavior depends on the Supabase Auth settings. If confirmation is enabled, new users must confirm their email before signing in.
 
 ## Deployment
