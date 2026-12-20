@@ -75,7 +75,7 @@ export default function PlatformAdminPage() {
     if (!supabase) return;
     setSaving(workspace.id); setError(""); setNotice("");
     const { data, error: invokeError } = await supabase.functions.invoke("platform-admin", {
-      body: { action: "update_workspace", workspace_id: workspace.id, ...changes }
+      body: { action: "update_workspace", workspace_id: workspace.id, ...changes, ...(changes.plan_id ? { subscription_status: "active" } : {}) }
     });
     if (invokeError || data?.error) setError(data?.error || invokeError?.message || "Workspace update failed.");
     else { setNotice(workspace.name + " updated."); await load(); }
