@@ -284,8 +284,7 @@ export default function Home() {
     e.preventDefault();
     if (!supabase || !user || !profile) return;
     setSaving(true); setError(""); setNotice("");
-    const params = messageForm.template_parameters.split("
-").map(x => x.trim()).filter(Boolean);
+    const params = messageForm.template_parameters.split("\n").map(x => x.trim()).filter(Boolean);
     if (messageForm.scheduled_at) {
       const scheduledAt = new Date(messageForm.scheduled_at);
       if (Number.isNaN(scheduledAt.getTime()) || scheduledAt.getTime() <= Date.now()) {
