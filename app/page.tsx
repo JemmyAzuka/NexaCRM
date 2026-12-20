@@ -3,11 +3,11 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import {
   LayoutDashboard, Users, KanbanSquare, CheckSquare, ChartNoAxesCombined,
-  Plus, LogOut, X, CircleDollarSign, LoaderCircle, RefreshCw, UserPlus, ShieldCheck, MessageSquare
+  Plus, LogOut, X, CircleDollarSign, LoaderCircle, RefreshCw, UserPlus, ShieldCheck, MessageSquare, Zap
 } from "lucide-react";
 import { getSupabaseClient } from "@/lib/supabase";
 
-type Tab = "Overview" | "Customers" | "Pipeline" | "Tasks" | "Invoices" | "Messages" | "Reports" | "Staff";
+type Tab = "Overview" | "Customers" | "Pipeline" | "Tasks" | "Invoices" | "Messages" | "Automations" | "Reports" | "Staff";
 type Profile = { id: string; workspace_id: string; full_name: string; role: string; is_active: boolean };
 type StaffMember = { id: string; full_name: string; role: string; is_active: boolean; created_at: string };
 type StaffInvitation = { id: string; email: string; role: string; invited_user_id: string | null; created_at: string; expires_at: string };
@@ -16,6 +16,7 @@ type Customer = { id: string; name: string; company: string; email: string | nul
 type Lead = { id: string; contact_name: string; company: string; value: number; stage: "new" | "qualified" | "proposal" | "negotiation" | "won" | "lost" };
 type Task = { id: string; title: string; due_at: string | null; status: "open" | "in_progress" | "done" };
 type Communication = { id: string; channel: "email" | "whatsapp"; direction: "inbound" | "outbound"; recipient: string; subject: string | null; body: string; status: string; provider_reference: string | null; created_at: string; customers: { name: string } | null };
+type FollowUpRule = { id: string; trigger_stage: Lead["stage"]; delay_days: number; task_title: string; assigned_to: string | null; is_active: boolean; created_at: string };
 type AuthMode = "signin" | "signup";
 const money = (n: number) => new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN", maximumFractionDigits: 0 }).format(Number(n || 0));
 const stages: Lead["stage"][] = ["new", "qualified", "proposal", "negotiation", "won", "lost"];
@@ -33,6 +34,8 @@ export default function Home() {
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [paymentTotals, setPaymentTotals] = useState<Record<string, number>>({});
   const [communications, setCommunications] = useState<Communication[]>([]);
+  const [followUpRules, setFollowUpRules] = useState<FollowUpRule[]>([]);
+  const [ruleForm, setRuleForm] = useState({ trigger_stage: "qualified" as Lead["stage"], delay_days: "1", task_title: "Follow up with lead", assigned_to: "" });
   const [messageForm, setMessageForm] = useState({ customer_id: "", channel: "email" as "email" | "whatsapp", message_type: "text" as "text" | "template", subject: "", message: "", template_name: "", language_code: "en", template_parameters: "" });
   const [whatsappNumber, setWhatsappNumber] = useState<{phone_number_id:string;display_phone_number:string|null}|null>(null);
   const [whatsappSetup, setWhatsappSetup] = useState({phone_number_id:"",display_phone_number:""});
@@ -59,7 +62,7 @@ export default function Home() {
       setProfile(null); setLoading(false); return;
     }
     setProfile(p as Profile);
-    const [c, l, t, team, invites, invoiceRows, paymentRows, messageRows] = await Promise.all([
+    const [c, l, t, team, invites, invoiceRows, paymentRows, messageRows, ruleRows] = await Promise.all([
       supabase.from("customers").select("id,name,company,email,phone,whatsapp_opt_in,status,lifetime_value").order("created_at", { ascending: false }),
       supabase.from("leads").select("id,contact_name,company,value,stage").order("created_at", { ascending: false }),
       supabase.from("tasks").select("id,title,due_at,status").order("created_at", { ascending: false }),
@@ -69,9 +72,10 @@ export default function Home() {
         : Promise.resolve({ data: [], error: null }),
       supabase.from("invoices").select("id,customer_id,invoice_number,amount,currency,status,due_date,created_at,customers(name,company)").order("created_at", { ascending: false }),
       supabase.from("payments").select("invoice_id,amount,status"),
-      supabase.from("communication_logs").select("id,channel,direction,recipient,subject,body,status,provider_reference,created_at,customers(name)").order("created_at", { ascending: false }).limit(50)
+      supabase.from("communication_logs").select("id,channel,direction,recipient,subject,body,status,provider_reference,created_at,customers(name)").order("created_at", { ascending: false }).limit(50),
+      supabase.from("follow_up_rules").select("id,trigger_stage,delay_days,task_title,assigned_to,is_active,created_at").order("created_at", { ascending: false })
     ]);
-    const dataError = c.error || l.error || t.error || team.error || invites.error || invoiceRows.error || paymentRows.error || messageRows.error;
+    const dataError = c.error || l.error || t.error || team.error || invites.error || invoiceRows.error || paymentRows.error || messageRows.error || ruleRows.error;
     if (dataError) setError(dataError.message);
     setCustomers((c.data || []) as Customer[]);
     setLeads((l.data || []) as Lead[]);
@@ -80,6 +84,7 @@ export default function Home() {
     setInvitations((invites.data || []) as StaffInvitation[]);
     setInvoices((invoiceRows.data || []) as unknown as Invoice[]);
     setCommunications((messageRows.data || []) as unknown as Communication[]);
+    setFollowUpRules((ruleRows.data || []) as FollowUpRule[]);
     if (["admin","super_admin"].includes(p.role)) {
       const { data: wa } = await supabase.from("workspace_whatsapp_numbers").select("phone_number_id,display_phone_number").maybeSingle();
       setWhatsappNumber(wa || null);
@@ -115,6 +120,7 @@ export default function Home() {
   const filtered = useMemo(() => customers.filter(c => (c.name + " " + c.company + " " + (c.email || "")).toLowerCase().includes(query.toLowerCase())), [customers, query]);
   const pipelineValue = leads.filter(l => !["won", "lost"].includes(l.stage)).reduce((sum, l) => sum + Number(l.value), 0);
   const canManageFinance = ["admin", "super_admin", "accountant"].includes(profile?.role || "");
+  const canManageAutomations = ["admin", "super_admin", "sales_manager"].includes(profile?.role || "");
 
   async function authenticate(e: FormEvent) {
     e.preventDefault();
@@ -277,6 +283,26 @@ export default function Home() {
     setSaving(false);
   }
 
+  async function saveFollowUpRule(e: FormEvent) {
+    e.preventDefault();
+    if (!supabase || !profile || !user) return;
+    setSaving(true); setError("");
+    const { error: ruleError } = await supabase.from("follow_up_rules").insert({
+      workspace_id: profile.workspace_id, created_by: user.id, trigger_stage: ruleForm.trigger_stage,
+      delay_days: Number(ruleForm.delay_days), task_title: ruleForm.task_title.trim(),
+      assigned_to: ruleForm.assigned_to || null, is_active: true
+    });
+    if (ruleError) setError(ruleError.message);
+    else { setNotice("Follow-up automation created."); setRuleForm({ ...ruleForm, task_title: "Follow up with lead" }); await loadWorkspace(user.id); }
+    setSaving(false);
+  }
+
+  async function toggleFollowUpRule(rule: FollowUpRule) {
+    if (!supabase || !user) return;
+    const { error: ruleError } = await supabase.from("follow_up_rules").update({ is_active: !rule.is_active }).eq("id", rule.id);
+    if (ruleError) setError(ruleError.message); else await loadWorkspace(user.id);
+  }
+
   async function toggleWhatsAppConsent(customer: Customer) {\n    if (!supabase || !user) return;\n    const { error: updateError } = await supabase.from("customers").update({ whatsapp_opt_in: !customer.whatsapp_opt_in }).eq("id", customer.id);\n    if (updateError) setError(updateError.message); else { setNotice("WhatsApp consent preference updated."); await loadWorkspace(user.id); }\n  }\n\n  async function moveLead(id: string, stage: Lead["stage"]) {
     if (!supabase || !user) return;
     const { error: updateError } = await supabase.from("leads").update({ stage, updated_at: new Date().toISOString() }).eq("id", id);
@@ -308,7 +334,7 @@ export default function Home() {
   const nav: { name: Tab; icon: typeof LayoutDashboard }[] = [
     { name: "Overview", icon: LayoutDashboard }, { name: "Customers", icon: Users },
     { name: "Pipeline", icon: KanbanSquare }, { name: "Tasks", icon: CheckSquare },
-    { name: "Invoices", icon: CircleDollarSign }, { name: "Messages", icon: MessageSquare }, { name: "Reports", icon: ChartNoAxesCombined },
+    { name: "Invoices", icon: CircleDollarSign }, { name: "Messages", icon: MessageSquare }, { name: "Automations", icon: Zap }, { name: "Reports", icon: ChartNoAxesCombined },
     ...(profile && ["admin", "super_admin"].includes(profile.role) ? [{ name: "Staff" as Tab, icon: ShieldCheck }] : [])
   ];
 
@@ -326,6 +352,7 @@ export default function Home() {
       {tab === "Customers" && <><div className="toolbar"><input className="search" style={{ flex: 1 }} placeholder="Search customers…" value={query} onChange={e => setQuery(e.target.value)}/><button className="btn" onClick={() => setModal("customer")}><Plus size={15}/> Add customer</button></div><div className="page-card"><CustomerTable customers={filtered} onToggleConsent={toggleWhatsAppConsent}/></div></>}
       {tab === "Pipeline" && <><div className="toolbar"><div className="eyebrow">Move deals through your sales stages.</div><button className="btn" style={{ marginLeft: "auto" }} onClick={() => setModal("lead")}><Plus size={15}/> Add lead</button></div><div className="pipeline">{stages.map(stage => <div className="stage" key={stage}><div className="stage-head">{nice(stage)}<span>{leads.filter(l => l.stage === stage).length}</span></div>{leads.filter(l => l.stage === stage).map(l => <div className="lead" key={l.id}><strong>{l.contact_name}</strong><small>{l.company}</small><p style={{ fontWeight: 700, margin: "10px 0" }}>{money(l.value)}</p><select aria-label={"Move " + l.contact_name} value={l.stage} onChange={e => moveLead(l.id, e.target.value as Lead["stage"])}>{stages.map(s => <option key={s} value={s}>{nice(s)}</option>)}</select></div>)}</div>)}</div></>}
       {tab === "Tasks" && <><div className="toolbar"><div className="eyebrow">Shared follow-ups for your team.</div><button className="btn" style={{ marginLeft: "auto" }} onClick={() => setModal("task")}><Plus size={15}/> Add task</button></div><div className="page-card"><TaskList tasks={tasks} toggle={toggleTask}/></div></>}
+      {tab === "Automations" && <><div className="toolbar"><div className="eyebrow">Create tasks automatically when a lead reaches a sales stage.</div></div>{canManageAutomations && <div className="page-card" style={{ marginBottom: 16 }}><h2 className="section-title">New lead follow-up rule</h2><form onSubmit={saveFollowUpRule}><div className="form-row"><div className="field"><label>When a lead enters</label><select value={ruleForm.trigger_stage} onChange={e => setRuleForm({ ...ruleForm, trigger_stage: e.target.value as Lead["stage"] })}>{stages.map(s => <option key={s} value={s}>{nice(s)}</option>)}</select></div><div className="field"><label>Create task after (days)</label><input type="number" min="0" max="365" value={ruleForm.delay_days} onChange={e => setRuleForm({ ...ruleForm, delay_days: e.target.value })}/></div></div><div className="field"><label>Task title</label><input required maxLength={180} value={ruleForm.task_title} onChange={e => setRuleForm({ ...ruleForm, task_title: e.target.value })}/></div><div className="field"><label>Assign to</label><select value={ruleForm.assigned_to} onChange={e => setRuleForm({ ...ruleForm, assigned_to: e.target.value })}><option value="">Lead owner</option>{staff.filter(s => s.is_active).map(s => <option key={s.id} value={s.id}>{s.full_name || nice(s.role)}</option>)}</select></div><button className="btn" disabled={saving || !ruleForm.task_title.trim()}>{saving ? "Saving…" : "Create automation"}</button></form></div>}<div className="page-card"><h2 className="section-title">Lead follow-up rules</h2><div className="table-wrap"><table><thead><tr><th>Lead stage</th><th>Delay</th><th>Task created</th><th>Assigned to</th><th>Status</th></tr></thead><tbody>{followUpRules.map(rule => <tr key={rule.id}><td>{nice(rule.trigger_stage)}</td><td>{rule.delay_days} day{rule.delay_days === 1 ? "" : "s"}</td><td>{rule.task_title}</td><td>{staff.find(s => s.id === rule.assigned_to)?.full_name || "Lead owner"}</td><td>{canManageAutomations ? <label className="check-row"><input type="checkbox" checked={rule.is_active} onChange={() => toggleFollowUpRule(rule)}/>{rule.is_active ? "Active" : "Paused"}</label> : nice(rule.is_active ? "active" : "paused")}</td></tr>)}</tbody></table>{!followUpRules.length && <div className="empty">No follow-up rules yet.</div>}</div></div><p className="sub" style={{ marginTop: 12 }}>Rules create one task per lead when it enters the selected stage. Re-entering a stage will not create duplicates from the same rule.</p></>}
       {tab === "Invoices" && <><div className="toolbar"><div className="eyebrow">Invoices and payments for your workspace.</div>{canManageFinance && <button className="btn" style={{ marginLeft: "auto" }} onClick={() => { setInvoiceForm({ customer_id: customers[0]?.id || "", amount: "", due_date: "" }); setModal("invoice"); }}><Plus size={15}/> Create invoice</button>}</div>
         <section className="stats"><Stat label="Invoices" value={String(invoices.length)} foot="All workspace invoices"/><Stat label="Invoiced" value={money(invoices.reduce((sum, inv) => sum + Number(inv.amount), 0))} foot="Total invoice value"/><Stat label="Collected" value={money(Object.values(paymentTotals).reduce((a, b) => a + b, 0))} foot="Recorded payments"/><Stat label="Outstanding" value={money(invoices.filter(i => i.status !== "void").reduce((sum, inv) => sum + Math.max(0, Number(inv.amount) - (paymentTotals[inv.id] || 0)), 0))} foot="Remaining balances"/></section>
         <div className="page-card"><div className="table-wrap"><table><thead><tr><th>Invoice</th><th>Customer</th><th>Due date</th><th>Amount</th><th>Paid</th><th>Status</th><th>Action</th></tr></thead><tbody>
