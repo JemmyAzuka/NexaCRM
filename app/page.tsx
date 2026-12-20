@@ -493,8 +493,7 @@ export default function Home() {
     if (updateError) setError(updateError.message); else await loadWorkspace(user.id);
   }
 
-  if (!supabase) return <main className="auth-shell"><section className="auth-card"><div className="brand auth-brand">nexa<span>crm.</span></div><h1>Connect your Supabase project</h1><p>Add the project URL and publishable key to your local <code>.env.local</code> file, then restart the app.</p><pre>NEXT_PUBLIC_SUPABASE_URL=https://eityouqodufhqccwtgxc.supabase.co{"
-"}NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=your_publishable_key</pre></section></main>;
+  if (!supabase) return <main className="auth-shell"><section className="auth-card"><div className="brand auth-brand">nexa<span>crm.</span></div><h1>Connect your Supabase project</h1><p>Add the project URL and publishable key to your local <code>.env.local</code> file, then restart the app.</p><pre>NEXT_PUBLIC_SUPABASE_URL=https://eityouqodufhqccwtgxc.supabase.co{"\\n"}NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=your_publishable_key</pre></section></main>;
 
   if (!user) return <main className="auth-shell"><section className="auth-card">
     <div className="brand auth-brand">nexa<span>crm.</span></div><div className="eyebrow">YOUR BUSINESS, IN ONE PLACE</div>
