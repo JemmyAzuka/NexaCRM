@@ -91,3 +91,8 @@ Before production launch, complete end-to-end tests for signup, workspace isolat
 - Provider credentials are stored in Vault and read by server-side Edge Functions only.
 - Paystack payments are verified server-side before being recorded.
 - Review privacy, consent, retention and support workflows before opening public registration at scale.
+
+
+## Native Flutterwave checkout
+
+Workspace admins can connect their own Flutterwave secret key in Workspace Settings. Finance users can launch checkout from an invoice; NexaCRM verifies the transaction server-side and records the payment only after the invoice, workspace, currency, reference and successful status are checked. Credentials remain tenant-scoped in Vault. Merchant account and provider currency availability apply.
