@@ -14,6 +14,12 @@ Deno.serve(async(req:Request)=>{
  if(authError||!caller)return json({error:"Your session is invalid."},401);
  const {data:profile}=await db.from("profiles").select("id,workspace_id,is_active").eq("id",caller.id).maybeSingle();
  if(!profile?.workspace_id||!profile.is_active)return json({error:"Your workspace account is inactive or unavailable."},403);
+ const monthStart=new Date();monthStart.setUTCDate(1);monthStart.setUTCHours(0,0,0,0);
+ const {data:subscription}=await db.from("workspace_subscriptions").select("status,billing_plans(monthly_message_limit)").eq("workspace_id",profile.workspace_id).maybeSingle();
+ if(!subscription||!["active","trialing"].includes(subscription.status))return json({error:"Your workspace subscription is inactive. Review Billing to continue."},403);
+ const messageLimit=Number((subscription.billing_plans as any)?.monthly_message_limit??0);
+ const {count:sentThisMonth}=await db.from("communication_logs").select("id",{count:"exact",head:true}).eq("workspace_id",profile.workspace_id).eq("direction","outbound").eq("status","sent").gte("created_at",monthStart.toISOString());
+ if((sentThisMonth||0)>=messageLimit)return json({error:"Your workspace has reached its monthly message allowance. Upgrade your plan to send more."},429);
  let body:{customer_id?:string;channel?:string;subject?:string;message?:string;message_type?:string;template_name?:string;language_code?:string;template_parameters?:string[]};
  try{body=await req.json();}catch{return json({error:"Invalid message request."},400);}
  const channel=body.channel,message=(body.message||"").trim(),subject=(body.subject||"").trim(),messageType=body.message_type||"text";
