@@ -13,6 +13,7 @@ A responsive CRM workspace for business teams, built with Next.js and Supabase.
 - Invitation acceptance automatically provisions the invited user in the inviting workspace
 - Overview metrics and basic reports
 - NGN invoices, manual payment records and Paystack online checkout
+- Customer email and WhatsApp messaging with workspace-scoped communication history
 - Nigerian naira (NGN) as the default currency
 - Responsive desktop and mobile-browser layout
 
