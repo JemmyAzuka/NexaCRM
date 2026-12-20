@@ -5,7 +5,7 @@ create or replace function public.record_invoice_payment(
 )
 returns uuid
 language plpgsql
-security definer
+security invoker
 set search_path = ''
 as $$
 declare
