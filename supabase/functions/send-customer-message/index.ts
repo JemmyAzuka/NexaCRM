@@ -14,6 +14,8 @@ Deno.serve(async(req:Request)=>{
  if(authError||!caller)return json({error:"Your session is invalid."},401);
  const {data:profile}=await db.from("profiles").select("id,workspace_id,is_active").eq("id",caller.id).maybeSingle();
  if(!profile?.workspace_id||!profile.is_active)return json({error:"Your workspace account is inactive or unavailable."},403);
+ const {data:workspace}=await db.from("workspaces").select("status").eq("id",profile.workspace_id).maybeSingle();
+ if(workspace?.status!=="active")return json({error:"This workspace is suspended. Contact NexaCRM support to restore access."},403);
  const monthStart=new Date();monthStart.setUTCDate(1);monthStart.setUTCHours(0,0,0,0);
  const {data:subscription}=await db.from("workspace_subscriptions").select("status,billing_plans(monthly_message_limit)").eq("workspace_id",profile.workspace_id).maybeSingle();
  if(!subscription||!["active","trialing"].includes(subscription.status))return json({error:"Your workspace subscription is inactive. Review Billing to continue."},403);
