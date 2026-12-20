@@ -7,8 +7,10 @@ import {
 } from "lucide-react";
 import { getSupabaseClient } from "@/lib/supabase";
 
-type Tab = "Overview" | "Customers" | "Pipeline" | "Tasks" | "Invoices" | "Messages" | "Automations" | "Reports" | "Staff" | "Settings";
+type Tab = "Overview" | "Customers" | "Pipeline" | "Tasks" | "Invoices" | "Messages" | "Automations" | "Reports" | "Staff" | "Billing" | "Settings";
 type Profile = { id: string; workspace_id: string; full_name: string; role: string; is_active: boolean };
+type BillingPlan = { id: string; code: string; name: string; description: string; currency: string; monthly_amount_minor: number | null; yearly_amount_minor: number | null; max_staff: number; max_customers: number; max_leads: number; monthly_message_limit: number; max_automations: number; is_free: boolean };
+type WorkspaceSubscription = { status: string; billing_interval: string | null; current_period_end: string | null; cancel_at_period_end: boolean; stripe_customer_id: string | null; billing_plans: { name: string; code: string; max_staff: number; max_customers: number; max_leads: number; monthly_message_limit: number; max_automations: number } | null };
 type StaffMember = { id: string; full_name: string; role: string; is_active: boolean; created_at: string };
 type StaffInvitation = { id: string; email: string; role: string; invited_user_id: string | null; created_at: string; expires_at: string };
 type Invoice = { id: string; customer_id: string; invoice_number: string; amount: number; currency: string; status: string; due_date: string | null; payment_url: string | null; created_at: string; customers: { name: string; company: string } | null };
@@ -29,6 +31,8 @@ export default function Home() {
   const supabase = getSupabaseClient();
   const [user, setUser] = useState<{ id: string; email?: string } | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
+  const [billingPlans, setBillingPlans] = useState<BillingPlan[]>([]);
+  const [subscription, setSubscription] = useState<WorkspaceSubscription | null>(null);
   const [currency, setCurrency] = useState("NGN");
   const [integrationStatus, setIntegrationStatus] = useState<IntegrationStatus[]>([]);
   const [emailIntegration, setEmailIntegration] = useState({ secret: "", from_email: "" });
@@ -75,6 +79,12 @@ export default function Home() {
       setProfile(null); setLoading(false); return;
     }
     setProfile(p as Profile);
+    const [{ data: subscriptionRow }, { data: plansData }] = await Promise.all([
+      supabase.from("workspace_subscriptions").select("status,billing_interval,current_period_end,cancel_at_period_end,stripe_customer_id,billing_plans(name,code,max_staff,max_customers,max_leads,monthly_message_limit,max_automations)").eq("workspace_id", p.workspace_id).maybeSingle(),
+      supabase.from("billing_plans").select("id,code,name,description,currency,monthly_amount_minor,yearly_amount_minor,max_staff,max_customers,max_leads,monthly_message_limit,max_automations,is_free").order("sort_order")
+    ]);
+    setSubscription((subscriptionRow || null) as WorkspaceSubscription | null);
+    setBillingPlans((plansData || []) as BillingPlan[]);
     if (["admin", "super_admin"].includes(p.role)) {
       const { data: integrationData } = await supabase.functions.invoke("manage-workspace-integration", { body: { action: "status" } });
       const connections = (integrationData?.integrations || []) as IntegrationStatus[];
@@ -159,8 +169,33 @@ export default function Home() {
   const collectedInCurrency = invoicesInCurrency.reduce((sum, inv) => sum + (paymentTotals[inv.id] || 0), 0);
   const outstandingInCurrency = invoicesInCurrency.filter(inv => inv.status !== "void").reduce((sum, inv) => sum + Math.max(0, Number(inv.amount) - (paymentTotals[inv.id] || 0)), 0);
   const canManageFinance = ["admin", "super_admin", "accountant"].includes(profile?.role || "");
+  const canManageBilling = ["admin", "super_admin"].includes(profile?.role || "");
+  const activePlan = subscription?.billing_plans;
+
   const canManageAutomations = ["admin", "super_admin", "sales_manager"].includes(profile?.role || "");
   const formatMoney = (amount: number) => money(amount, currency);
+
+  async function startSubscriptionCheckout(planCode: string, interval: "month" | "year") {
+    if (!supabase || !canManageBilling) return;
+    setSaving(true); setError(""); setNotice("");
+    const { data, error: checkoutError } = await supabase.functions.invoke("create-workspace-subscription-checkout", { body: { plan_code: planCode, interval } });
+    if (checkoutError || data?.error || !data?.checkout_url) {
+      setError(data?.error || checkoutError?.message || "Could not start subscription checkout.");
+      setSaving(false); return;
+    }
+    window.location.assign(data.checkout_url);
+  }
+
+  async function openBillingPortal() {
+    if (!supabase || !canManageBilling) return;
+    setSaving(true); setError(""); setNotice("");
+    const { data, error: portalError } = await supabase.functions.invoke("create-workspace-billing-portal", { body: {} });
+    if (portalError || data?.error || !data?.url) {
+      setError(data?.error || portalError?.message || "Could not open billing portal.");
+      setSaving(false); return;
+    }
+    window.location.assign(data.url);
+  }
 
   async function saveWorkspaceCurrency(nextCurrency: string) {
     if (!supabase || !profile || !["admin", "super_admin"].includes(profile.role)) return;
@@ -566,7 +601,7 @@ export default function Home() {
     { name: "Overview", icon: LayoutDashboard }, { name: "Customers", icon: Users },
     { name: "Pipeline", icon: KanbanSquare }, { name: "Tasks", icon: CheckSquare },
     { name: "Invoices", icon: CircleDollarSign }, { name: "Messages", icon: MessageSquare }, { name: "Automations", icon: Zap }, { name: "Reports", icon: ChartNoAxesCombined },
-    ...(profile && ["admin", "super_admin"].includes(profile.role) ? [{ name: "Staff" as Tab, icon: ShieldCheck }, { name: "Settings" as Tab, icon: SettingsIcon }] : [])
+    ...(profile && ["admin", "super_admin"].includes(profile.role) ? [{ name: "Staff" as Tab, icon: ShieldCheck }, { name: "Billing" as Tab, icon: CircleDollarSign }, { name: "Settings" as Tab, icon: SettingsIcon }] : [])
   ];
 
   const invoiceRows = invoices.map(renderInvoiceRow);
@@ -623,6 +658,30 @@ export default function Home() {
           {invitations.map(invite => <tr key={invite.id}><td>{invite.email}</td><td>{nice(invite.role)}</td><td><span className="pill orange">{invite.invited_user_id ? "Invite sent" : "Pending"}</span></td><td>{new Date(invite.created_at).toLocaleDateString()}</td><td>{new Date(invite.expires_at).toLocaleDateString()}</td></tr>)}
         </tbody></table>{!invitations.length && <div className="empty">No invitations yet. Invite a teammate to get started.</div>}</div></div>
       </>}
+      {tab === "Billing" && <div className="settings-stack">
+        <div className="page-card">
+          <div className="section-head"><div><h2 className="section-title">Workspace subscription</h2><p className="sub">Manage the plan and billing for this business workspace.</p></div>{subscription?.stripe_customer_id && <button className="btn secondary" disabled={saving} onClick={openBillingPortal}>Manage billing</button>}</div>
+          <div className="stats">
+            <Stat icon={<ShieldCheck size={17}/>} label="Current plan" value={activePlan?.name || "Not assigned"} foot={nice(subscription?.status || "unknown")}/>
+            <Stat icon={<Users size={17}/>} label="Customers" value={String(customers.length)} foot={"Limit: " + (activePlan?.max_customers ?? "—")}/>
+            <Stat icon={<Users size={17}/>} label="Leads" value={String(leads.length)} foot={"Limit: " + (activePlan?.max_leads ?? "—")}/>
+            <Stat icon={<ShieldCheck size={17}/>} label="Active staff" value={String(staff.filter(x => x.is_active).length)} foot={"Limit: " + (activePlan?.max_staff ?? "—")}/>
+          </div>
+          {subscription?.current_period_end && <p className="sub">Current billing period ends {new Date(subscription.current_period_end).toLocaleDateString()}.{subscription.cancel_at_period_end ? " Cancellation is scheduled at period end." : ""}</p>}
+          {subscription?.status === "past_due" && <div className="alert error">Your subscription payment needs attention. Use Manage billing to update your payment method.</div>}
+        </div>
+        <div className="page-card">
+          <h2 className="section-title">Available plans</h2>
+          <p className="sub">Plan limits are enforced by the database for new customer, lead and staff records. Paid plan prices will appear here once NexaCRM billing is configured.</p>
+          <div className="plan-grid">{billingPlans.map(plan => <div className="plan-card" key={plan.id}>
+            <div className="eyebrow">{plan.code === subscription?.billing_plans?.code ? "Current plan" : plan.is_free ? "Free tier" : "Upgrade"}</div>
+            <h3>{plan.name}</h3><p className="sub">{plan.description}</p>
+            <div className="plan-price">{plan.is_free ? "Free" : plan.monthly_amount_minor == null ? "Pricing pending" : new Intl.NumberFormat(undefined,{style:"currency",currency:plan.currency}).format(plan.monthly_amount_minor/100) + " / month"}</div>
+            <ul className="plan-limits"><li>{plan.max_staff} staff members</li><li>{plan.max_customers.toLocaleString()} customers</li><li>{plan.max_leads.toLocaleString()} leads</li><li>{plan.monthly_message_limit.toLocaleString()} messages / month</li><li>{plan.max_automations} automations</li></ul>
+            {!plan.is_free && canManageBilling && <div className="plan-actions"><button className="btn" disabled={saving || plan.monthly_amount_minor == null} onClick={() => startSubscriptionCheckout(plan.code,"month")}>Monthly</button><button className="btn secondary" disabled={saving || plan.yearly_amount_minor == null} onClick={() => startSubscriptionCheckout(plan.code,"year")}>Yearly</button></div>}
+          </div>)}</div>
+        </div>
+      </div>}
       {tab === "Settings" && <div className="settings-stack">
         <div className="page-card">
           <h2 className="section-title">Workspace settings</h2>
