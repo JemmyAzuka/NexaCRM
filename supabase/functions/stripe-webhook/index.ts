@@ -21,6 +21,7 @@ Deno.serve(async(req:Request)=>{
  if(!v1.some(x=>safeEqual(x,expected)))return new Response("Invalid signature",{status:400});
  const {data:profile}=await admin.from("profiles").select("workspace_id,role,is_active").eq("id",actorId).maybeSingle();
  if(!profile?.is_active||profile.workspace_id!==workspaceId||!["admin","super_admin","accountant"].includes(profile.role))return new Response("Invalid payment actor",{status:400});
+ if(Number(meta.amount_cents)!==Number(session.amount_total))return new Response("Invoice amount mismatch",{status:400});
  const amount=Number(session.amount_total)/100,sessionCurrency=String(session.currency||"").toUpperCase();
  if(!Number.isFinite(amount)||amount<=0||!session.id)return new Response("Invalid amount",{status:400});
  const {data:invoice}=await admin.from("invoices").select("id,currency").eq("id",invoiceId).eq("workspace_id",workspaceId).maybeSingle();
