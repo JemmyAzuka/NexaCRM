@@ -39,7 +39,7 @@ Deno.serve(async (req: Request) => {
   if (body.action === "status") return json({ is_platform_admin: true, email: user.email });
   if (body.action === "list_workspaces") {
     const [{ data: workspaces, error: workspaceError }, { data: plans, error: planError }, { data: audit, error: auditError }] = await Promise.all([
-      admin.from("workspaces").select("id,name,currency,created_at,profiles(id,full_name,role,is_active),workspace_subscriptions(status,billing_interval,current_period_end,billing_plans(name,code))").order("created_at", { ascending: false }).limit(200),
+      admin.from("workspaces").select("id,name,currency,status,suspended_at,suspension_reason,created_at,profiles(id,full_name,role,is_active),workspace_subscriptions(plan_id,status,billing_interval,current_period_end,stripe_subscription_id,billing_plans(name,code))").order("created_at", { ascending: false }).limit(200),
       admin.from("billing_plans").select("id,code,name,description,currency,monthly_amount_minor,yearly_amount_minor,stripe_monthly_price_id,stripe_yearly_price_id,max_staff,max_customers,max_leads,monthly_message_limit,max_automations,is_free,is_public,is_active,sort_order").order("sort_order"),
       admin.from("platform_admin_audit_log").select("id,actor_user_id,action,target_type,target_id,details,created_at").order("created_at", { ascending: false }).limit(25),
     ]);
@@ -72,6 +72,28 @@ Deno.serve(async (req: Request) => {
     });
     if (auditError) return json({ error: "Plan updated but audit logging failed. Contact support.", detail: auditError.message }, 500);
     return json({ plan: updated });
+  }
+  if (body.action === "update_workspace") {
+    const workspaceId = String(body.workspace_id || "");
+    const workspaceStatus = body.workspace_status === undefined ? null : String(body.workspace_status);
+    const suspensionReason = body.suspension_reason === undefined ? null : String(body.suspension_reason);
+    const planId = body.plan_id === undefined || body.plan_id === null || body.plan_id === "" ? null : String(body.plan_id);
+    const subscriptionStatus = body.subscription_status === undefined || body.subscription_status === null || body.subscription_status === "" ? null : String(body.subscription_status);
+    if (!workspaceId || (!workspaceStatus && !planId && !subscriptionStatus)) return json({ error: "Workspace and at least one change are required" }, 400);
+    if (workspaceStatus && !["active", "suspended"].includes(workspaceStatus)) return json({ error: "Invalid workspace status" }, 400);
+    if (suspensionReason && suspensionReason.length > 500) return json({ error: "Suspension reason must be 500 characters or fewer" }, 400);
+    if (planId && !/^[0-9a-f-]{36}$/i.test(planId)) return json({ error: "Invalid plan selection" }, 400);
+    if (subscriptionStatus && !["active", "trialing"].includes(subscriptionStatus)) return json({ error: "Manual status must be active or trialing" }, 400);
+    const { data: result, error } = await admin.rpc("platform_admin_update_workspace", {
+      target_workspace_id: workspaceId,
+      actor_user_id: user.id,
+      new_workspace_status: workspaceStatus,
+      new_suspension_reason: suspensionReason,
+      new_plan_id: planId,
+      new_subscription_status: subscriptionStatus
+    });
+    if (error) return json({ error: error.message || "Workspace update failed" }, 400);
+    return json(result);
   }
   return json({ error: "Unsupported action" }, 400);
 });
