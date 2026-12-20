@@ -11,6 +11,8 @@ Deno.serve(async(req:Request)=>{
  const {data:auth,error:authError}=await admin.auth.getUser(token); if(authError||!auth.user)return json({error:"Your session is invalid. Sign in again."},401);
  const {data:profile}=await admin.from("profiles").select("workspace_id,role,is_active").eq("id",auth.user.id).maybeSingle();
  if(!profile?.workspace_id||!profile.is_active||!["admin","super_admin"].includes(profile.role))return json({error:"Only active workspace admins can manage provider connections."},403);
+ const {data:workspaceState}=await admin.from("workspaces").select("status").eq("id",profile.workspace_id).maybeSingle();
+ if(workspaceState?.status!=="active")return json({error:"This workspace is suspended. Contact NexaCRM support to restore access."},403);
  let body:Body; try{body=await req.json()}catch{return json({error:"Invalid request."},400)}
  const action=body.action||"status";
  if(action==="status"){const {data,error}=await admin.rpc("list_workspace_integrations",{p_workspace_id:profile.workspace_id});if(error)return json({error:"Could not load integration status."},500);return json({ok:true,integrations:data||[]})}
