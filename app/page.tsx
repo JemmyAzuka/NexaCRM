@@ -303,7 +303,13 @@ export default function Home() {
     if (ruleError) setError(ruleError.message); else await loadWorkspace(user.id);
   }
 
-  async function toggleWhatsAppConsent(customer: Customer) {\n    if (!supabase || !user) return;\n    const { error: updateError } = await supabase.from("customers").update({ whatsapp_opt_in: !customer.whatsapp_opt_in }).eq("id", customer.id);\n    if (updateError) setError(updateError.message); else { setNotice("WhatsApp consent preference updated."); await loadWorkspace(user.id); }\n  }\n\n  async function moveLead(id: string, stage: Lead["stage"]) {
+  async function toggleWhatsAppConsent(customer: Customer) {
+    if (!supabase || !user) return;
+    const { error: updateError } = await supabase.from("customers").update({ whatsapp_opt_in: !customer.whatsapp_opt_in }).eq("id", customer.id);
+    if (updateError) setError(updateError.message); else { setNotice("WhatsApp consent preference updated."); await loadWorkspace(user.id); }
+  }
+
+  async function moveLead(id: string, stage: Lead["stage"]) {
     if (!supabase || !user) return;
     const { error: updateError } = await supabase.from("leads").update({ stage, updated_at: new Date().toISOString() }).eq("id", id);
     if (updateError) setError(updateError.message); else await loadWorkspace(user.id);
