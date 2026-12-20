@@ -39,3 +39,24 @@
 
 .section-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;margin-bottom:16px}
 @media(max-width:620px){.section-head{display:grid}}
+
+.platform-shell{min-height:100vh;background:#f5f7fb;padding:30px;max-width:1500px;margin:0 auto;color:#17233d}
+.platform-topbar{display:flex;justify-content:space-between;align-items:flex-start;gap:18px;margin-bottom:24px}
+.platform-back{display:inline-flex;align-items:center;gap:7px;color:#64748b;text-decoration:none;font-size:12px;margin-bottom:12px}
+.platform-brand{display:flex;align-items:center;gap:10px;font:800 24px Manrope;color:#14284b}
+.platform-topbar p,.platform-section-head p{color:#748097;font-size:12px;line-height:1.6;margin:7px 0 0}
+.platform-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-bottom:18px}
+.platform-summary .card{display:grid;gap:8px}.platform-summary span{color:#748097;font-size:12px}.platform-summary strong{font:800 26px Manrope;color:#172b50}
+.platform-section{margin-bottom:18px;padding:20px}.platform-section h2{font:750 17px Manrope;margin:0;color:#172b50}.platform-plan-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:18px}
+.platform-plan{border:1px solid #e2e8f0;border-radius:11px;padding:15px;display:grid;gap:12px;background:#fff;min-width:0}
+.platform-plan-title,.platform-plan-foot,.platform-section-head{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.platform-plan h3{font:750 16px Manrope;margin:0;color:#172b50}.platform-plan-title small{color:#8792a5;font-size:10px}
+.platform-plan label{display:grid;gap:5px;font-size:11px;color:#64748b}
+.platform-plan input:not([type=checkbox]){width:100%;min-width:0;border:1px solid #dce3ed;border-radius:7px;padding:8px 9px;font:12px inherit;color:#25334d;background:#fff}
+.platform-form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.platform-toggle{display:flex!important;align-items:center;gap:7px!important}
+.platform-plan-foot{padding-top:5px}
+.platform-denied{max-width:520px;margin:50px auto;padding:30px;text-align:center}.platform-denied h2{margin:10px 0 5px}.platform-denied p{font-size:12px;color:#748097;line-height:1.6}
+.platform-loading{display:flex;gap:10px;justify-content:center;align-items:center;padding:90px;color:#64748b}
+@media(max-width:850px){.platform-plan-grid{grid-template-columns:1fr}}
+@media(max-width:620px){.platform-shell{padding:16px}.platform-topbar{display:grid}.platform-summary{grid-template-columns:1fr}.platform-section{padding:14px}.platform-form-grid{grid-template-columns:1fr}}
