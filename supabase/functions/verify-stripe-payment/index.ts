@@ -17,7 +17,7 @@ Deno.serve(async(req:Request)=>{
  const response=await fetch("https://api.stripe.com/v1/checkout/sessions/"+encodeURIComponent(body.session_id),{headers:{Authorization:"Bearer "+creds.secret_key}});
  const result=await response.json();if(!response.ok||!result.id)return json({error:"Stripe could not verify this checkout."},502);
  const meta=result.metadata||{};
- if(result.payment_status!=="paid"||meta.invoice_id!==body.invoice_id||meta.workspace_id!==profile.workspace_id||!Number.isSafeInteger(result.amount_total)||result.amount_total<=0)return json({error:"Stripe session does not match a paid invoice."},400);
+ if(result.payment_status!=="paid"||meta.invoice_id!==body.invoice_id||meta.workspace_id!==profile.workspace_id||Number(meta.amount_cents)!==result.amount_total||!Number.isSafeInteger(result.amount_total)||result.amount_total<=0)return json({error:"Stripe session does not match a paid invoice."},400);
  const {data:invoice,error:invoiceError}=await admin.from("invoices").select("id,workspace_id,currency").eq("id",body.invoice_id).eq("workspace_id",profile.workspace_id).maybeSingle();
  const paidAmount=result.amount_total/100;
  if(invoiceError||!invoice||String(invoice.currency).toLowerCase()!==String(result.currency).toLowerCase())return json({error:"Invoice currency or workspace does not match."},400);
