@@ -31,24 +31,27 @@ Deno.serve(async(req:Request)=>{
  if(channel==="email"){
   recipient=(customer.email||"").trim();
   if(!recipient||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient))return json({error:"Add a valid customer email address first."},400);
-  const apiKey=Deno.env.get("RESEND_API_KEY"),from=Deno.env.get("RESEND_FROM_EMAIL");
-  if(!apiKey||!from)return json({error:"Email is not configured. Add RESEND_API_KEY and RESEND_FROM_EMAIL in Supabase Function Secrets."},503);
+  const {data:emailConnection,error:emailConnectionError}=await db.rpc("get_workspace_integration_secret",{p_workspace_id:profile.workspace_id,p_provider:"email_resend"});
+  const emailProvider=emailConnection?.[0];
+  const apiKey=emailProvider?.provider_secret,from=emailProvider?.provider_config?.from_email;
+  if(emailConnectionError||!apiKey||!from)return json({error:"Connect this workspace's Resend account in Settings before sending email."},503);
   const response=await fetch("https://api.resend.com/emails",{method:"POST",headers:{Authorization:"Bearer "+apiKey,"Content-Type":"application/json","Idempotency-Key":crypto.randomUUID()},body:JSON.stringify({from,to:[recipient],subject,text:message,html:"<div style=\"font-family:Arial,sans-serif;white-space:pre-wrap\">"+escapeHtml(message)+"</div>"})});
   const result=await response.json().catch(()=>({}));delivered=response.ok&&!!result.id;providerReference=result.id||null;if(!delivered)providerError=result.message||result.name||"Email provider rejected the message.";
  }else{
   if(!customer.whatsapp_opt_in)return json({error:"This customer has not been marked as opted in to WhatsApp messages. Record consent before sending."},403);
   recipient=(customer.phone||"").replace(/[^0-9]/g,"");
   if(recipient.length<8||recipient.length>15)return json({error:"Add the customer's phone number in international format, such as +2348012345678."},400);
-  const accessToken=Deno.env.get("WHATSAPP_ACCESS_TOKEN");
-  if(!accessToken)return json({error:"Add WHATSAPP_ACCESS_TOKEN in Supabase Function Secrets."},503);
-  const {data:account}=await db.from("workspace_whatsapp_numbers").select("phone_number_id").eq("workspace_id",profile.workspace_id).maybeSingle();
-  if(!account?.phone_number_id)return json({error:"Connect this workspace's WhatsApp Phone Number ID in the Messages section first."},409);
+  const {data:whatsappConnection,error:whatsappConnectionError}=await db.rpc("get_workspace_integration_secret",{p_workspace_id:profile.workspace_id,p_provider:"whatsapp_cloud"});
+  const whatsappProvider=whatsappConnection?.[0];
+  const accessToken=whatsappProvider?.provider_secret;
+  const phoneNumberId=whatsappProvider?.provider_config?.phone_number_id;
+  if(whatsappConnectionError||!accessToken||!phoneNumberId)return json({error:"Connect this workspace's WhatsApp Business account in Settings first."},409);
   const payload=messageType==="template"
    ? {messaging_product:"whatsapp",recipient_type:"individual",to:recipient,type:"template",template:{name:templateName,language:{code:language},...(params.length?{components:[{type:"body",parameters:params.map(text=>({type:"text",text}))}]}:{})}}
    : {messaging_product:"whatsapp",recipient_type:"individual",to:recipient,type:"text",text:{preview_url:false,body:message}};
   if(messageType==="template")loggedBody="Template: "+templateName+" ("+language+")"+(params.length?" — "+params.join(" | "):"");
-  const version=Deno.env.get("WHATSAPP_GRAPH_VERSION")||"v26.0";
-  const response=await fetch("https://graph.facebook.com/"+version+"/"+encodeURIComponent(account.phone_number_id)+"/messages",{method:"POST",headers:{Authorization:"Bearer "+accessToken,"Content-Type":"application/json"},body:JSON.stringify(payload)});
+  const version=whatsappProvider.provider_config?.graph_version||"v26.0";
+  const response=await fetch("https://graph.facebook.com/"+version+"/"+encodeURIComponent(phoneNumberId)+"/messages",{method:"POST",headers:{Authorization:"Bearer "+accessToken,"Content-Type":"application/json"},body:JSON.stringify(payload)});
   const result=await response.json().catch(()=>({}));delivered=response.ok&&!!result.messages?.[0]?.id;providerReference=result.messages?.[0]?.id||null;if(!delivered)providerError=result.error?.message||"WhatsApp Cloud API rejected the message.";
  }
  const {error:logError}=await db.from("communication_logs").insert({workspace_id:profile.workspace_id,customer_id:customer.id,sent_by:caller.id,channel,recipient,subject:channel==="email"?subject:null,body:loggedBody,status:delivered?"sent":"failed",direction:"outbound",provider_reference:providerReference,error_message:providerError});
