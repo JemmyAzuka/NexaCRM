@@ -30,11 +30,17 @@ Deno.serve(async(req:Request)=>{
   if(!workspaceId||!planCode)throw new Error("Subscription is missing workspace or plan metadata");
   const {data:plan,error:planError}=await admin.from("billing_plans").select("id,code").eq("code",planCode).maybeSingle();
   if(planError||!plan)throw new Error("Subscription plan was not found");
-  const status=event.type==="customer.subscription.deleted"?"canceled":sub.status;
+  const deleted=event.type==="customer.subscription.deleted";
   const {data:freePlan}=await admin.from("billing_plans").select("id").eq("code","free").single();
-  const planId=status==="canceled"&&freePlan?.id?freePlan.id:plan.id;
+  const {data:existing}=await admin.from("workspace_subscriptions").select("status,plan_id").eq("workspace_id",workspaceId).maybeSingle();
+  if(!deleted&&(sub.status==="incomplete"||sub.status==="incomplete_expired")&&(!existing||existing.status==="active"&&existing.plan_id===freePlan?.id)){
+   await admin.rpc("complete_billing_webhook_event",{p_event_id:event.id});
+   return new Response(JSON.stringify({received:true,pending:true}),{headers:{"Content-Type":"application/json"}});
+  }
+  const status=deleted?"active":sub.status;
+  const planId=deleted&&freePlan?.id?freePlan.id:plan.id;
   const toDate=(v:number|null)=>v?new Date(v*1000).toISOString():null;
-  const row={workspace_id:workspaceId,plan_id:planId,status,billing_interval:sub.items?.data?.[0]?.price?.recurring?.interval||sub.metadata?.billing_interval||null,stripe_customer_id:typeof sub.customer==="string"?sub.customer:sub.customer?.id,stripe_subscription_id:sub.id,current_period_start:toDate(sub.current_period_start),current_period_end:toDate(sub.current_period_end),trial_end:toDate(sub.trial_end),cancel_at_period_end:!!sub.cancel_at_period_end,canceled_at:toDate(sub.canceled_at),updated_at:new Date().toISOString()};
+  const row={workspace_id:workspaceId,plan_id:planId,status,billing_interval:sub.items?.data?.[0]?.price?.recurring?.interval||sub.metadata?.billing_interval||null,stripe_customer_id:typeof sub.customer==="string"?sub.customer:sub.customer?.id,stripe_subscription_id:deleted?null:sub.id,current_period_start:toDate(sub.current_period_start),current_period_end:toDate(sub.current_period_end),trial_end:toDate(sub.trial_end),cancel_at_period_end:deleted?false:!!sub.cancel_at_period_end,canceled_at:toDate(sub.canceled_at),updated_at:new Date().toISOString()};
   const {error:upsertError}=await admin.from("workspace_subscriptions").upsert(row,{onConflict:"workspace_id"});if(upsertError)throw upsertError;
   await admin.rpc("complete_billing_webhook_event",{p_event_id:event.id});
   return new Response(JSON.stringify({received:true}),{headers:{"Content-Type":"application/json"}});
