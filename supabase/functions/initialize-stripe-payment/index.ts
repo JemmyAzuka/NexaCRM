@@ -27,7 +27,7 @@ Deno.serve(async(req:Request)=>{
  const cents=Math.round(amount*100);if(!Number.isSafeInteger(cents)||cents<=0)return json({error:"Invoice amount is invalid."},400);
  const form=new URLSearchParams();form.set("mode","payment");form.set("success_url",returnUrl);form.set("cancel_url",origin+"/");form.set("customer_email",email);form.set("client_reference_id",invoice.id);
  form.set("line_items[0][price_data][currency]",currency);form.set("line_items[0][price_data][unit_amount]",String(cents));form.set("line_items[0][price_data][product_data][name]","Invoice "+invoice.invoice_number);form.set("line_items[0][quantity]","1");
- form.set("metadata[invoice_id]",invoice.id);form.set("metadata[workspace_id]",profile.workspace_id);form.set("metadata[actor_id]",auth.user.id);
+ form.set("metadata[invoice_id]",invoice.id);form.set("metadata[workspace_id]",profile.workspace_id);form.set("metadata[actor_id]",auth.user.id);form.set("metadata[amount_cents]",String(cents));
  const response=await fetch("https://api.stripe.com/v1/checkout/sessions",{method:"POST",headers:{Authorization:"Bearer "+creds.secret_key,"Content-Type":"application/x-www-form-urlencoded"},body:form});
  const result=await response.json();if(!response.ok||!result.url||!result.id)return json({error:result.error?.message||"Stripe could not initialize checkout."},502);
  return json({checkout_url:result.url,session_id:result.id});
