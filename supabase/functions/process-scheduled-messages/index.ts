@@ -12,7 +12,7 @@ const escapeHtml=(v:string)=>v.replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">
 
 Deno.serve(async(req:Request)=>{
  if(req.method!=="POST")return json({error:"Method not allowed"},405);
- const auth=(req.headers.get("Authorization")||"").replace(/^Bearer\\s+/i,"");
+ const auth=(req.headers.get("Authorization")||"").replace(/^Bearer\s+/i,"");
  const cronSecret=Deno.env.get("CRON_SECRET")||"";
  if(!cronSecret||!safeEqual(auth,cronSecret))return json({error:"Scheduled worker authorization required"},401);
  const url=Deno.env.get("SUPABASE_URL"),serviceKey=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
