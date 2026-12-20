@@ -62,6 +62,7 @@ Deno.serve(async (req: Request) => {
       p_workspace_id: profile.workspace_id, p_provider: provider,
     });
     if (error) return json({ error: "Could not disconnect this provider." }, 500);
+    if (provider === "whatsapp_cloud") await admin.from("workspace_whatsapp_numbers").delete().eq("workspace_id", profile.workspace_id);
     return json({ ok: true, disconnected: provider });
   }
 
@@ -95,5 +96,14 @@ Deno.serve(async (req: Request) => {
     p_connected_by: user.id,
   });
   if (error) return json({ error: "Could not securely save this provider connection. " + error.message }, 500);
+  if (provider === "whatsapp_cloud") {
+    const { error: numberError } = await admin.from("workspace_whatsapp_numbers").upsert({
+      workspace_id: profile.workspace_id,
+      phone_number_id: config.phone_number_id,
+      display_phone_number: config.display_phone_number || null,
+      created_by: user.id,
+    }, { onConflict: "workspace_id" });
+    if (numberError) return json({ error: "Credential saved, but the WhatsApp webhook number mapping could not be updated." }, 500);
+  }
   return json({ ok: true, provider, config, secret_saved: true });
 });
