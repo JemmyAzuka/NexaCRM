@@ -10,12 +10,12 @@ A responsive, multi-tenant CRM SaaS foundation for businesses and their teams, b
 - PostgreSQL Row Level Security for tenant data isolation
 - Staff invitations, roles, activation and deactivation
 - Sales pipeline, dashboard metrics and basic reports
-- Invoices, manual payment records and Paystack checkout for NGN invoices
+- Invoices with external checkout links from any payment provider, provider-labelled payment records, and optional Paystack checkout for NGN invoices
 - Customer email and WhatsApp messaging, consent checks and communication history
 - Scheduled email and approved WhatsApp template messages
 - Lead, invoice and inactive-lead task automations
 - Workspace currency selection
-- Tenant-specific Resend, Meta WhatsApp Cloud API and Paystack connections
+- Tenant-specific Resend and Meta WhatsApp Cloud API connections; optional Paystack checkout credentials
 - Responsive desktop and mobile-browser layout
 
 ## Run locally
@@ -54,7 +54,7 @@ Workspace admins open **Settings → Business provider connections** and connect
 
 Provider credentials are stored encrypted with Supabase Vault. The browser can submit a credential to the integration manager, but saved credentials are never returned to the app. Each workspace has a separate credential record. Do not put tenant provider keys in GitHub, frontend environment variables or chat.
 
-Paystack online checkout currently supports NGN invoices only. Other workspace currencies can be used for CRM records and invoices, with payments recorded manually until additional provider/currency support is implemented. A Paystack business must be verified before live processing.
+Paystack is optional and its built-in checkout currently supports NGN invoices only. For any other payment provider (or for other currencies), paste the provider-generated checkout/payment URL into the invoice when creating it. NexaCRM opens that URL and finance staff record the settled amount with the provider or method name (for example Stripe, Flutterwave, bank transfer, cash, or another gateway). These entries are staff-confirmed records; they do not independently verify an external transaction. Dedicated automated checkout and webhook verification adapters can be added provider by provider. A Paystack business must be verified before live processing.
 
 WhatsApp free-form text is subject to Meta's 24-hour customer-service window; outside it, use an approved template. Obtain customer consent before sending messages. NexaCRM blocks WhatsApp sends unless the customer's opt-in flag is enabled.
 
@@ -82,7 +82,7 @@ Supabase Auth invitation and confirmation email delivery also requires a product
 
 The project has a GitHub Actions workflow that installs dependencies and runs a Next.js production build on pushes. The latest build is being checked. No public deployment URL has been created yet.
 
-Before production launch, complete end-to-end tests for signup, workspace isolation, staff invitations, tenant credential save/read/disconnect, email and WhatsApp sends, scheduled messages, Paystack test transactions, backups, monitoring, rate limits, and abuse protection. Native mobile apps, subscription billing, legal documents and production deployment remain to be completed.
+Before production launch, complete end-to-end tests for signup, workspace isolation, staff invitations, tenant credential save/read/disconnect, email and WhatsApp sends, scheduled messages, Paystack test transactions, external payment-link flows, future provider adapters and webhooks, backups, monitoring, rate limits, and abuse protection. Native mobile apps, subscription billing, legal documents and production deployment remain to be completed.
 
 ## Security notes
 
