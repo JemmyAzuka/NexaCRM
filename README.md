@@ -10,12 +10,12 @@ A responsive, multi-tenant CRM SaaS foundation for businesses and their teams, b
 - PostgreSQL Row Level Security for tenant data isolation
 - Staff invitations, roles, activation and deactivation
 - Sales pipeline, dashboard metrics and basic reports
-- Invoices with external checkout links from any payment provider, provider-labelled payment records, and optional Paystack checkout for NGN invoices
+- Invoices with external checkout links from any payment provider, provider-labelled payment records, and optional Paystack, Flutterwave and Stripe checkout
 - Customer email and WhatsApp messaging, consent checks and communication history
 - Scheduled email and approved WhatsApp template messages
 - Lead, invoice and inactive-lead task automations
 - Workspace currency selection
-- Tenant-specific Resend and Meta WhatsApp Cloud API connections; optional Paystack checkout credentials
+- Tenant-specific Resend, Meta WhatsApp Cloud API, Paystack, Flutterwave and Stripe credentials
 - Responsive desktop and mobile-browser layout
 
 ## Run locally
@@ -50,11 +50,11 @@ Workspace admins open **Settings → Business provider connections** and connect
 
 - **Email:** Resend API key and a sender address verified by Resend.
 - **WhatsApp:** Meta WhatsApp Business access token, Phone Number ID and Graph API version.
-- **Payments:** Paystack secret key (test or live).
+- **Payments:** Paystack secret key, Flutterwave secret key, or Stripe secret key plus webhook signing secret. Each business connects only the providers it uses.
 
 Provider credentials are stored encrypted with Supabase Vault. The browser can submit a credential to the integration manager, but saved credentials are never returned to the app. Each workspace has a separate credential record. Do not put tenant provider keys in GitHub, frontend environment variables or chat.
 
-Paystack is optional and its built-in checkout currently supports NGN invoices only. For any other payment provider (or for other currencies), paste the provider-generated checkout/payment URL into the invoice when creating it. NexaCRM opens that URL and finance staff record the settled amount with the provider or method name (for example Stripe, Flutterwave, bank transfer, cash, or another gateway). These entries are staff-confirmed records; they do not independently verify an external transaction. Dedicated automated checkout and webhook verification adapters can be added provider by provider. A Paystack business must be verified before live processing.
+Paystack, Flutterwave and Stripe each have native checkout paths with tenant-owned credentials and server-side payment verification. Stripe uses both its secret key and a webhook signing secret; configure the endpoint `https://eityouqodufhqccwtgxc.supabase.co/functions/v1/stripe-webhook` in the business Stripe dashboard and subscribe to `checkout.session.completed` and `checkout.session.async_payment_succeeded`. Stripe signature timestamps are checked, and webhook and redirect processing share idempotent payment recording. Other providers can still be used by adding a provider-generated checkout URL to an invoice and recording the settled payment manually. Native adapters for additional gateways can be added provider by provider.
 
 WhatsApp free-form text is subject to Meta's 24-hour customer-service window; outside it, use an approved template. Obtain customer consent before sending messages. NexaCRM blocks WhatsApp sends unless the customer's opt-in flag is enabled.
 
@@ -82,17 +82,22 @@ Supabase Auth invitation and confirmation email delivery also requires a product
 
 The project has a GitHub Actions workflow that installs dependencies and runs a Next.js production build on pushes. The latest build is being checked. No public deployment URL has been created yet.
 
-Before production launch, complete end-to-end tests for signup, workspace isolation, staff invitations, tenant credential save/read/disconnect, email and WhatsApp sends, scheduled messages, Paystack test transactions, external payment-link flows, future provider adapters and webhooks, backups, monitoring, rate limits, and abuse protection. Native mobile apps, subscription billing, legal documents and production deployment remain to be completed.
+Before production launch, complete end-to-end tests for signup, workspace isolation, staff invitations, tenant credential save/read/disconnect, email and WhatsApp sends, scheduled messages, Paystack, Flutterwave and Stripe sandbox transactions, external payment-link flows and additional provider adapters, backups, monitoring, rate limits, and abuse protection. Native mobile apps, subscription billing, legal documents and production deployment remain to be completed.
 
 ## Security notes
 
 - Never expose a Supabase secret or service-role key in browser code or the repository.
 - Keep tenant isolation enforced by PostgreSQL RLS and server-side workspace checks.
 - Provider credentials are stored in Vault and read by server-side Edge Functions only.
-- Paystack payments are verified server-side before being recorded.
+- Paystack, Flutterwave and Stripe payments are verified server-side before being recorded.
 - Review privacy, consent, retention and support workflows before opening public registration at scale.
 
 
 ## Native Flutterwave checkout
 
 Workspace admins can connect their own Flutterwave secret key in Workspace Settings. Finance users can launch checkout from an invoice; NexaCRM verifies the transaction server-side and records the payment only after the invoice, workspace, currency, reference and successful status are checked. Credentials remain tenant-scoped in Vault. Merchant account and provider currency availability apply.
+
+
+## Native Stripe checkout
+
+Each workspace admin can connect a Stripe secret key and webhook signing secret under **Settings → Business provider connections**. Stripe Checkout is created server-side for the invoice’s remaining balance and currency. The redirect verification and signed webhook both validate the invoice/workspace and expected amount; payment recording is idempotent across both paths. Configure the Stripe webhook endpoint shown in Settings and subscribe to `checkout.session.completed` and `checkout.session.async_payment_succeeded`. No platform-wide Stripe account is used.
