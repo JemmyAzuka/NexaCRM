@@ -25,6 +25,8 @@ Deno.serve(async(req:Request)=>{
  for(const item of messages){
   let recipient="",providerReference:string|null=null,problem:string|null=null,loggedBody=item.body;
   try{
+   const {data:workspace}=await db.from("workspaces").select("status").eq("id",item.workspace_id).maybeSingle();
+   if(workspace?.status!=="active")throw new Error("This workspace is suspended. Contact NexaCRM support to restore access.");
    const monthStart=new Date();monthStart.setUTCDate(1);monthStart.setUTCHours(0,0,0,0);
    const {data:subscription}=await db.from("workspace_subscriptions").select("status,billing_plans(monthly_message_limit)").eq("workspace_id",item.workspace_id).maybeSingle();
    if(!subscription||!["active","trialing"].includes(subscription.status))throw new Error("Workspace subscription is inactive.");
