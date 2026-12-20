@@ -59,18 +59,24 @@ export default function Home() {
 
   useEffect(() => {
     if (!supabase) { setLoading(false); return; }
+    let active = true;
     supabase.auth.getUser().then(({ data }) => {
-      if (data.user) { setUser({ id: data.user.id, email: data.user.email }); void loadWorkspace(data.user.id); }
-      else setLoading(false);
+      if (!active) return;
+      const next = data.user;
+      setUser(next ? { id: next.id, email: next.email } : null);
+      if (!next) setLoading(false);
     });
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
       const next = session?.user;
       setUser(next ? { id: next.id, email: next.email } : null);
-      if (next) { void loadWorkspace(next.id); }
-      else { setProfile(null); setCustomers([]); setLeads([]); setTasks([]); setLoading(false); }
+      if (!next) { setProfile(null); setCustomers([]); setLeads([]); setTasks([]); setLoading(false); }
     });
-    return () => listener.subscription.unsubscribe();
-  }, [supabase, loadWorkspace]);
+    return () => { active = false; listener.subscription.unsubscribe(); };
+  }, [supabase]);
+
+  useEffect(() => {
+    if (user?.id) void loadWorkspace(user.id);
+  }, [user?.id, loadWorkspace]);
 
   const filtered = useMemo(() => customers.filter(c => (c.name + " " + c.company + " " + (c.email || "")).toLowerCase().includes(query.toLowerCase())), [customers, query]);
   const pipelineValue = leads.filter(l => !["won", "lost"].includes(l.stage)).reduce((sum, l) => sum + Number(l.value), 0);
