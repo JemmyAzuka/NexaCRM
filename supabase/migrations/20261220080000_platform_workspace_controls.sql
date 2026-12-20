@@ -77,3 +77,22 @@ end;
 $function$;
 revoke all on function public.platform_admin_update_workspace(uuid,uuid,text,text,uuid,text) from public,anon,authenticated;
 grant execute on function public.platform_admin_update_workspace(uuid,uuid,text,text,uuid,text) to service_role;
+create or replace function public.get_my_workspace_access_status()
+returns jsonb
+language sql
+stable
+security definer
+set search_path = ''
+as $function$
+  select jsonb_build_object(
+    'status', w.status,
+    'suspension_reason', w.suspension_reason,
+    'workspace_name', w.name
+  )
+  from public.profiles p
+  join public.workspaces w on w.id = p.workspace_id
+  where p.id = (select auth.uid()) and p.is_active = true
+  limit 1
+$function$;
+revoke all on function public.get_my_workspace_access_status() from public, anon;
+grant execute on function public.get_my_workspace_access_status() to authenticated;
