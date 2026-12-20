@@ -13,6 +13,8 @@ Deno.serve(async (req: Request) => {
   if (authError || !auth.user) return respond({ error: "Your session is invalid. Sign in again." }, 401);
   const { data: caller } = await db.from("profiles").select("id,workspace_id,role,is_active").eq("id", auth.user.id).maybeSingle();
   if (!caller?.workspace_id || !caller.is_active || !["admin","super_admin"].includes(caller.role)) return respond({ error: "Only active workspace administrators can manage staff." }, 403);
+  const { data: workspaceState } = await db.from("workspaces").select("status").eq("id", caller.workspace_id).maybeSingle();
+  if (workspaceState?.status !== "active") return respond({ error: "This workspace is suspended. Contact NexaCRM support to restore access." }, 403);
   let body: { action?: string; member_id?: string; role?: string; active?: boolean };
   try { body = await req.json(); } catch { return respond({ error: "Invalid request." }, 400); }
   const memberId = body.member_id || "";
