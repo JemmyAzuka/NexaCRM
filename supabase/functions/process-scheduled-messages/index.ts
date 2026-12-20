@@ -1,0 +1,67 @@
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.89.0";
+
+type ScheduledMessage = {
+ id:string; workspace_id:string; customer_id:string; created_by:string; channel:"email"|"whatsapp";
+ message_type:"text"|"template"; subject:string|null; body:string; template_name:string|null;
+ language_code:string|null; template_parameters:unknown; scheduled_at:string;
+};
+
+const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{"Content-Type":"application/json"}});
+const escapeHtml=(v:string)=>v.replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]||c));
+
+Deno.serve(async(req:Request)=>{
+ if(req.method!=="POST")return json({error:"Method not allowed"},405);
+ const auth=(req.headers.get("Authorization")||"").replace(/^Bearer\s+/i,"");
+ const serviceKey=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")||"";
+ if(!serviceKey||auth!==serviceKey)return json({error:"Service authorization required"},401);
+ const url=Deno.env.get("SUPABASE_URL");
+ if(!url)return json({error:"Supabase URL is unavailable"},503);
+ const db=createClient(url,serviceKey,{auth:{autoRefreshToken:false,persistSession:false}});
+ const {data:claimed,error:claimError}=await db.rpc("claim_scheduled_messages",{batch_limit:25});
+ if(claimError)return json({error:"Could not claim scheduled messages: "+claimError.message},500);
+ const messages=(claimed||[]) as ScheduledMessage[];
+ let sent=0,failed=0;
+ for(const item of messages){
+  let recipient="",providerReference:string|null=null,problem:string|null=null,loggedBody=item.body;
+  try{
+   const {data:customer,error:customerError}=await db.from("customers").select("id,name,email,phone,whatsapp_opt_in").eq("id",item.customer_id).eq("workspace_id",item.workspace_id).maybeSingle();
+   if(customerError||!customer)throw new Error("Customer no longer exists in this workspace.");
+   if(item.channel==="email"){
+    recipient=(customer.email||"").trim();
+    if(!recipient||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient))throw new Error("Customer has no valid email address.");
+    const apiKey=Deno.env.get("RESEND_API_KEY"),from=Deno.env.get("RESEND_FROM_EMAIL");
+    if(!apiKey||!from)throw new Error("Email provider is not configured.");
+    const response=await fetch("https://api.resend.com/emails",{method:"POST",headers:{Authorization:"Bearer "+apiKey,"Content-Type":"application/json","Idempotency-Key":"nexacrm-scheduled-"+item.id},body:JSON.stringify({from,to:[recipient],subject:item.subject,text:item.body,html:"<div style=\"font-family:Arial,sans-serif;white-space:pre-wrap\">"+escapeHtml(item.body)+"</div>"})});
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok||!result.id)throw new Error(result.message||result.name||"Email provider rejected the scheduled message.");
+    providerReference=result.id;
+   }else{
+    if(!customer.whatsapp_opt_in)throw new Error("WhatsApp consent is no longer active for this customer.");
+    if(item.message_type!=="template")throw new Error("Scheduled WhatsApp messages must use an approved template.");
+    recipient=(customer.phone||"").replace(/[^0-9]/g,"");
+    if(recipient.length<8||recipient.length>15)throw new Error("Customer phone number is invalid.");
+    const token=Deno.env.get("WHATSAPP_ACCESS_TOKEN");
+    if(!token)throw new Error("WhatsApp Cloud API is not configured.");
+    const {data:account}=await db.from("workspace_whatsapp_numbers").select("phone_number_id").eq("workspace_id",item.workspace_id).maybeSingle();
+    if(!account?.phone_number_id)throw new Error("Workspace WhatsApp number is not connected.");
+    const params=Array.isArray(item.template_parameters)?item.template_parameters.map(v=>String(v)): [];
+    const payload={messaging_product:"whatsapp",recipient_type:"individual",to:recipient,type:"template",template:{name:item.template_name,language:{code:item.language_code||"en"},...(params.length?{components:[{type:"body",parameters:params.map(text=>({type:"text",text}))}]}:{})}};
+    const version=Deno.env.get("WHATSAPP_GRAPH_VERSION")||"v26.0";
+    const response=await fetch("https://graph.facebook.com/"+version+"/"+encodeURIComponent(account.phone_number_id)+"/messages",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify(payload)});
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok||!result.messages?.[0]?.id)throw new Error(result.error?.message||"WhatsApp Cloud API rejected the scheduled message.");
+    providerReference=result.messages[0].id;
+    loggedBody="Template: "+item.template_name+" ("+(item.language_code||"en")+")"+(params.length?" — "+params.join(" | "):"");
+   }
+   const {error:logError}=await db.from("communication_logs").insert({workspace_id:item.workspace_id,customer_id:item.customer_id,sent_by:item.created_by,channel:item.channel,direction:"outbound",recipient,subject:item.channel==="email"?item.subject:null,body:loggedBody,status:"sent",provider_reference:providerReference});
+   if(logError)problem="Provider accepted the message, but the communication log could not be saved: "+logError.message;
+   await db.from("scheduled_messages").update({status:"sent",provider_reference:providerReference,error_message:problem,sent_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("id",item.id);
+   sent++;
+  }catch(error){
+   problem=error instanceof Error?error.message:"Scheduled message failed.";
+   await db.from("scheduled_messages").update({status:"failed",error_message:problem,updated_at:new Date().toISOString()}).eq("id",item.id);
+   failed++;
+  }
+ }
+ return json({ok:true,claimed:messages.length,sent,failed});
+});
