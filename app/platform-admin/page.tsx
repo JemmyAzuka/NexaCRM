@@ -28,7 +28,8 @@ export default function PlatformAdminPage() {
   const [authorized, setAuthorized] = useState(false);
   const [plans, setPlans] = useState<Plan[]>([]);
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
-  const [audit, setAudit] = useState<Audit[]>([]);\n  const [workspaceEdits, setWorkspaceEdits] = useState<Record<string, { plan_id: string; suspension_reason: string }>>({});
+  const [audit, setAudit] = useState<Audit[]>([]);
+  const [workspaceEdits, setWorkspaceEdits] = useState<Record<string, { plan_id: string; suspension_reason: string }>>({});
 
   const load = useCallback(async () => {
     if (!supabase) { setLoading(false); setError("Supabase is not configured."); return; }
@@ -45,7 +46,8 @@ export default function PlatformAdminPage() {
     setAuthorized(true);
     setPlans((data.plans || []) as Plan[]);
     setWorkspaces((data.workspaces || []) as Workspace[]);
-    setAudit((data.audit || []) as Audit[]);\n    setWorkspaceEdits(Object.fromEntries(((data.workspaces || []) as Workspace[]).map(w => [w.id, { plan_id: w.workspace_subscriptions[0]?.plan_id || "", suspension_reason: w.suspension_reason || "" }])));
+    setAudit((data.audit || []) as Audit[]);
+    setWorkspaceEdits(Object.fromEntries(((data.workspaces || []) as Workspace[]).map(w => [w.id, { plan_id: w.workspace_subscriptions[0]?.plan_id || "", suspension_reason: w.suspension_reason || "" }])));
     setLoading(false);
   }, [supabase]);
 
