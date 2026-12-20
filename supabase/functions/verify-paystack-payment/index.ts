@@ -18,8 +18,7 @@ Deno.serve(async (req: Request) => {
   const url = Deno.env.get("SUPABASE_URL");
   const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
-  const paystackSecret = Deno.env.get("PAYSTACK_SECRET_KEY");
-  if (!url || !serviceKey || !anonKey || !paystackSecret) return json({ error: "Online payments are not configured on the server." }, 503);
+  if (!url || !serviceKey || !anonKey) return json({ error: "Online payment service is unavailable." }, 503);
 
   const admin = createClient(url, serviceKey, { auth: { autoRefreshToken: false, persistSession: false } });
   const { data: authData, error: authError } = await admin.auth.getUser(token);
@@ -31,6 +30,11 @@ Deno.serve(async (req: Request) => {
   if (!profile?.workspace_id || !profile.is_active || !["admin", "super_admin", "accountant"].includes(profile.role)) {
     return json({ error: "Only active workspace finance users can verify invoice payments." }, 403);
   }
+  const { data: paymentConnection, error: connectionError } = await admin.rpc("get_workspace_integration_secret", {
+    p_workspace_id: profile.workspace_id, p_provider: "paystack",
+  });
+  const paystackSecret = paymentConnection?.[0]?.provider_secret;
+  if (connectionError || !paystackSecret) return json({ error: "Connect this workspace's Paystack account in Workspace Settings before verification." }, 503);
 
   let body: { invoice_id?: string; reference?: string };
   try { body = await req.json(); } catch { return json({ error: "Provide a valid verification request." }, 400); }
