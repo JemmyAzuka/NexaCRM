@@ -493,6 +493,33 @@ export default function Home() {
     if (updateError) setError(updateError.message); else await loadWorkspace(user.id);
   }
 
+  function renderInvoiceRow(inv: Invoice) {
+    const paid = paymentTotals[inv.id] || 0;
+    const balance = Math.max(0, Number(inv.amount) - paid);
+    const overdue = Boolean(inv.due_date && new Date(inv.due_date + "T23:59:59") < new Date() && balance > 0 && inv.status !== "void");
+    const status = inv.status === "paid" || balance <= 0 ? "paid" : overdue ? "overdue" : inv.status;
+    return (
+      <tr key={inv.id}>
+        <td><strong>{inv.invoice_number}</strong></td>
+        <td>{inv.customers?.name || "Customer"}</td>
+        <td>{inv.due_date ? new Date(inv.due_date + "T00:00:00").toLocaleDateString() : "—"}</td>
+        <td>{money(Number(inv.amount), inv.currency || currency)}</td>
+        <td>{money(paid, inv.currency || currency)}</td>
+        <td><span className={"pill " + (status === "paid" ? "green" : status === "overdue" ? "red" : "orange")}>{nice(status)}</span></td>
+        <td>
+          {canManageFinance && balance > 0 && inv.status !== "void" ? (
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              {inv.payment_url && <a className="btn secondary" href={inv.payment_url} target="_blank" rel="noreferrer">Open payment link</a>}
+              {!inv.payment_url && integrationConnected("flutterwave") && <button className="btn secondary" disabled={saving} onClick={() => startFlutterwavePayment(inv.id)}>Pay with Flutterwave</button>}
+              {!inv.payment_url && (inv.currency || currency) === "NGN" && integrationConnected("paystack") && <button className="btn secondary" disabled={saving} onClick={() => startPaystackPayment(inv.id)}>Pay with Paystack</button>}
+              <button className="btn secondary" onClick={() => { setPaymentForm({ invoice_id: inv.id, amount: String(balance), reference: "", provider: "Bank transfer" }); setModal("payment"); }}>Record payment</button>
+            </div>
+          ) : "—"}
+        </td>
+      </tr>
+    );
+  }
+
   if (!supabase) return <main className="auth-shell"><section className="auth-card"><div className="brand auth-brand">nexa<span>crm.</span></div><h1>Connect your Supabase project</h1><p>Add the project URL and publishable key to your local <code>.env.local</code> file, then restart the app.</p><pre>NEXT_PUBLIC_SUPABASE_URL=https://eityouqodufhqccwtgxc.supabase.co{String.fromCharCode(10)}NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=your_publishable_key</pre></section></main>;
 
   if (!user) return <main className="auth-shell"><section className="auth-card">
@@ -535,7 +562,7 @@ export default function Home() {
       {tab === "Invoices" && <><div className="toolbar"><div className="eyebrow">Invoices and payments for your workspace.</div>{canManageFinance && <button className="btn" style={{ marginLeft: "auto" }} onClick={() => { setInvoiceForm({ customer_id: customers[0]?.id || "", amount: "", due_date: "", payment_url: "" }); setModal("invoice"); }}><Plus size={15}/> Create invoice</button>}</div>
         <section className="stats"><Stat label="Invoices" value={String(invoices.length)} foot="All workspace invoices"/><Stat label="Invoiced" value={formatMoney(invoicedInCurrency)} foot={"Total value in " + currency}/><Stat label="Collected" value={formatMoney(collectedInCurrency)} foot={"Recorded payments in " + currency}/><Stat label="Outstanding" value={formatMoney(outstandingInCurrency)} foot={"Remaining in " + currency}/></section>
         <div className="page-card"><div className="table-wrap"><table><thead><tr><th>Invoice</th><th>Customer</th><th>Due date</th><th>Amount</th><th>Paid</th><th>Status</th><th>Action</th></tr></thead><tbody>
-          {invoices.map(inv => { const paid = paymentTotals[inv.id] || 0; const balance = Math.max(0, Number(inv.amount) - paid); const overdue = inv.due_date && new Date(inv.due_date + "T23:59:59") < new Date() && balance > 0 && inv.status !== "void"; const status = inv.status === "paid" || balance <= 0 ? "paid" : overdue ? "overdue" : inv.status; return <tr key={inv.id}><td><strong>{inv.invoice_number}</strong></td><td>{inv.customers?.name || "Customer"}</td><td>{inv.due_date ? new Date(inv.due_date + "T00:00:00").toLocaleDateString() : "—"}</td><td>{money(Number(inv.amount), inv.currency || currency)}</td><td>{money(paid, inv.currency || currency)}</td><td><span className={"pill " + (status === "paid" ? "green" : status === "overdue" ? "red" : "orange")}>{nice(status)}</span></td><td>{canManageFinance && balance > 0 && inv.status !== "void" ? <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>{inv.payment_url && <a className="btn secondary" href={inv.payment_url} target="_blank" rel="noreferrer">Open payment link</a>}{!inv.payment_url && integrationConnected("flutterwave") && <button className="btn secondary" disabled={saving} onClick={() => startFlutterwavePayment(inv.id)}>Pay with Flutterwave</button>}{!inv.payment_url && (inv.currency || currency) === "NGN" && integrationConnected("paystack") && <button className="btn secondary" disabled={saving} onClick={() => startPaystackPayment(inv.id)}>Pay with Paystack</button>}<button className="btn secondary" onClick={() => { setPaymentForm({ invoice_id: inv.id, amount: String(balance), reference: "", provider: "Bank transfer" }); setModal("payment"); }}>Record payment</button></div> : "—"}</td></tr>; })}
+          {invoices.map(renderInvoiceRow)}
         </tbody></table>{!invoices.length && <div className="empty">No invoices yet. Create your first invoice.</div>}</div></div>
       </>}
       {tab === "Messages" && <><p className="sub" style={{ marginBottom: 12 }}>Email and WhatsApp delivery use the provider accounts connected in Workspace Settings.</p><div className="page-card"><h2 className="section-title">Send a customer message</h2><p className="sub" style={{ marginBottom: 16 }}>Send an email or WhatsApp message to a saved customer. Delivery depends on your provider account and its messaging rules.</p><form onSubmit={sendCustomerMessage}><div className="form-row"><div className="field"><label>Customer</label><select required value={messageForm.customer_id} onChange={e => setMessageForm({ ...messageForm, customer_id: e.target.value })}><option value="">Choose a customer</option>{customers.map(c => <option key={c.id} value={c.id}>{c.name}{c.company ? " · " + c.company : ""}</option>)}</select></div><div className="field"><label>Channel</label><select value={messageForm.channel} onChange={e => setMessageForm({ ...messageForm, channel: e.target.value as "email" | "whatsapp" })}><option value="email">Email</option><option value="whatsapp">WhatsApp</option></select></div></div>{messageForm.channel === "email" && <div className="field"><label>Email subject</label><input required maxLength={180} value={messageForm.subject} onChange={e => setMessageForm({ ...messageForm, subject: e.target.value })} placeholder="A quick update from our team"/></div>}{messageForm.channel === "whatsapp" && <div className="field"><label>WhatsApp message type</label><select value={messageForm.message_type} onChange={e => setMessageForm({ ...messageForm, message_type: e.target.value as "text" | "template" })}><option value="text">Free-form text (24-hour window)</option><option value="template">Approved template</option></select></div>}{messageForm.channel === "whatsapp" && messageForm.message_type === "template" ? <><div className="form-row"><div className="field"><label>Approved template name</label><input required value={messageForm.template_name} onChange={e => setMessageForm({ ...messageForm, template_name: e.target.value })} placeholder="appointment_reminder"/></div><div className="field"><label>Language code</label><input required value={messageForm.language_code} onChange={e => setMessageForm({ ...messageForm, language_code: e.target.value })} placeholder="en or en_US"/></div></div><div className="field"><label>Body parameters (one per line, in template order)</label><textarea rows={4} value={messageForm.template_parameters} onChange={e => setMessageForm({ ...messageForm, template_parameters: e.target.value })} placeholder={"Ada
