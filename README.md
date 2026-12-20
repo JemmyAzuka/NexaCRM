@@ -12,6 +12,7 @@ A responsive CRM workspace for business teams, built with Next.js and Supabase.
 - Admin-only staff invitation emails, workspace role management and account deactivation
 - Invitation acceptance automatically provisions the invited user in the inviting workspace
 - Overview metrics and basic reports
+- NGN invoices, manual payment records and Paystack online checkout
 - Nigerian naira (NGN) as the default currency
 - Responsive desktop and mobile-browser layout
 
@@ -43,9 +44,9 @@ The database contains workspaces, profiles, customers, leads, tasks, invoices, p
 
 ## Current limits
 
-The live app currently syncs customers, leads and tasks. Invoices and payments have database tables but no user interface or payment gateway connection yet. WhatsApp Business, email campaigns, automations, advanced reporting, audit workflows and native mobile apps remain future work. Staff invitations and basic administration are implemented; email delivery still depends on the Supabase Auth email provider and SMTP configuration.
+The live app syncs customers, leads, tasks, invoices and payments. Finance users can create NGN invoices, record offline payments and start Paystack Checkout. WhatsApp Business, email campaigns, automations, advanced reporting, audit workflows and native mobile apps remain future work. Staff invitations and basic administration are implemented; email delivery still depends on the Supabase Auth email provider and SMTP configuration.
 
-Staff invitation and administration endpoints live in `supabase/functions/invite-staff` and `supabase/functions/manage-staff`. Both require a valid user JWT and perform role and workspace checks server-side. Configure a production SMTP provider in Supabase Auth for reliable invitation delivery.
+Staff invitation and administration endpoints live in `supabase/functions/invite-staff` and `supabase/functions/manage-staff`. Paystack endpoints live in `supabase/functions/initialize-paystack-payment` and `supabase/functions/verify-paystack-payment`. Both require a valid user JWT and perform role and workspace checks server-side. Configure a production SMTP provider in Supabase Auth for reliable invitation delivery. Add `PAYSTACK_SECRET_KEY` in Supabase Dashboard → Edge Functions → Secrets. Start with a Paystack test secret (`sk_test_...`) and switch to the live secret only after successful test transactions and business verification. Never add the Paystack secret to frontend environment variables or source control.
 
 Email confirmation behavior depends on the Supabase Auth settings. If confirmation is enabled, new users must confirm their email before signing in.
 
@@ -57,5 +58,6 @@ This is a Next.js app and can be deployed to a compatible Node.js host or Vercel
 
 - Never expose a Supabase secret or service-role key in browser code or the repository.
 - Keep tenant isolation and permissions enforced in PostgreSQL RLS, not only in the interface.
+- Paystack transactions are initialized and verified server-side. A payment is recorded only after Paystack confirms `data.status = success`, NGN currency and the exact expected amount.
 - Review payment, privacy, messaging and data-retention workflows before enabling those integrations.
 - The repository changes have not yet been run through a local production build; run `npm run build` before deployment.
