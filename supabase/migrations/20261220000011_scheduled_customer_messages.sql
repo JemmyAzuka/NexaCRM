@@ -1,4 +1,4 @@
-create extension if not exists pg_net;
+create extension if not exists pg_net with schema extensions;
 
 create table if not exists public.scheduled_messages (
  id uuid primary key default gen_random_uuid(),
