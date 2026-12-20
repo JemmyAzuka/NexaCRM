@@ -76,7 +76,12 @@ export default function Home() {
     setLoading(true); setError("");
     const { data: p, error: profileError } = await supabase.from("profiles").select("id,workspace_id,full_name,role,is_active").eq("id", userId).single();
     if (profileError || !p?.workspace_id) {
-      setError("Your account is signed in, but its workspace profile was not found. Contact your workspace administrator.");
+      const { data: accessStatus } = await supabase.rpc("get_my_workspace_access_status");
+      if (accessStatus?.status === "suspended") {
+        setError("This workspace has been suspended by NexaCRM. " + (accessStatus.suspension_reason ? "Reason: " + accessStatus.suspension_reason + " " : "") + "Contact NexaCRM support if you believe this is an error.");
+      } else {
+        setError("Your account is signed in, but its workspace profile was not found. Contact your workspace administrator.");
+      }
       setProfile(null); setLoading(false); return;
     }
     setProfile(p as Profile);
