@@ -92,15 +92,170 @@ create table public.activity_log (
   created_at timestamptz not null default now()
 );
 
--- Enable RLS. Add membership-aware policies before exposing these tables to client apps.
-alter table public.workspaces enable row level security;
-alter table public.profiles enable row level security;
-alter table public.customers enable row level security;
-alter table public.leads enable row level security;
-alter table public.tasks enable row level security;
-alter table public.invoices enable row level security;
-alter table public.payments enable row level security;
-alter table public.activity_log enable row level security;
+-- Workspace-aware access helpers live outside the exposed public API schema.
+create schema if not exists private;
+revoke all on schema private from public;
+grant usage on schema private to authenticated, supabase_auth_admin;
 
--- Intentionally no permissive policies are included: access remains denied until
--- workspace membership policies have been reviewed and installed for your deployment.
+create or replace function private.current_workspace_id()
+returns uuid
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select p.workspace_id from public.profiles p where p.id = (select auth.uid()) limit 1
+$$;
+
+create or replace function private.current_member_role()
+returns public.member_role
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select p.role from public.profiles p where p.id = (select auth.uid()) limit 1
+$$;
+
+create or replace function private.can_manage_finance()
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select coalesce(private.current_member_role() in ('super_admin','admin','accountant'), false)
+$$;
+
+revoke all on function private.current_workspace_id() from public, anon;
+revoke all on function private.current_member_role() from public, anon;
+revoke all on function private.can_manage_finance() from public, anon;
+grant execute on function private.current_workspace_id() to authenticated;
+grant execute on function private.current_member_role() to authenticated;
+grant execute on function private.can_manage_finance() to authenticated;
+
+-- Tenant membership is always derived from the signed-in user's database profile.
+drop policy if exists workspaces_read_own on public.workspaces;
+create policy workspaces_read_own on public.workspaces
+  for select to authenticated
+  using (id = (select private.current_workspace_id()));
+
+drop policy if exists profiles_read_workspace on public.profiles;
+create policy profiles_read_workspace on public.profiles
+  for select to authenticated
+  using (workspace_id = (select private.current_workspace_id()));
+
+drop policy if exists customers_read_workspace on public.customers;
+drop policy if exists customers_insert_workspace on public.customers;
+drop policy if exists customers_update_workspace on public.customers;
+drop policy if exists customers_delete_workspace on public.customers;
+create policy customers_read_workspace on public.customers
+  for select to authenticated using (workspace_id = (select private.current_workspace_id()));
+create policy customers_insert_workspace on public.customers
+  for insert to authenticated with check (workspace_id = (select private.current_workspace_id()));
+create policy customers_update_workspace on public.customers
+  for update to authenticated using (workspace_id = (select private.current_workspace_id()))
+  with check (workspace_id = (select private.current_workspace_id()));
+create policy customers_delete_workspace on public.customers
+  for delete to authenticated using (workspace_id = (select private.current_workspace_id()));
+
+drop policy if exists leads_read_workspace on public.leads;
+drop policy if exists leads_insert_workspace on public.leads;
+drop policy if exists leads_update_workspace on public.leads;
+drop policy if exists leads_delete_workspace on public.leads;
+create policy leads_read_workspace on public.leads
+  for select to authenticated using (workspace_id = (select private.current_workspace_id()));
+create policy leads_insert_workspace on public.leads
+  for insert to authenticated with check (workspace_id = (select private.current_workspace_id()));
+create policy leads_update_workspace on public.leads
+  for update to authenticated using (workspace_id = (select private.current_workspace_id()))
+  with check (workspace_id = (select private.current_workspace_id()));
+create policy leads_delete_workspace on public.leads
+  for delete to authenticated using (workspace_id = (select private.current_workspace_id()));
+
+drop policy if exists tasks_read_workspace on public.tasks;
+drop policy if exists tasks_insert_workspace on public.tasks;
+drop policy if exists tasks_update_workspace on public.tasks;
+drop policy if exists tasks_delete_workspace on public.tasks;
+create policy tasks_read_workspace on public.tasks
+  for select to authenticated using (workspace_id = (select private.current_workspace_id()));
+create policy tasks_insert_workspace on public.tasks
+  for insert to authenticated with check (workspace_id = (select private.current_workspace_id()));
+create policy tasks_update_workspace on public.tasks
+  for update to authenticated using (workspace_id = (select private.current_workspace_id()))
+  with check (workspace_id = (select private.current_workspace_id()));
+create policy tasks_delete_workspace on public.tasks
+  for delete to authenticated using (workspace_id = (select private.current_workspace_id()));
+
+drop policy if exists invoices_read_workspace on public.invoices;
+drop policy if exists invoices_manage_finance on public.invoices;
+create policy invoices_read_workspace on public.invoices
+  for select to authenticated using (workspace_id = (select private.current_workspace_id()));
+create policy invoices_manage_finance on public.invoices
+  for all to authenticated
+  using (workspace_id = (select private.current_workspace_id()) and (select private.can_manage_finance()))
+  with check (workspace_id = (select private.current_workspace_id()) and (select private.can_manage_finance()));
+
+drop policy if exists payments_read_workspace on public.payments;
+drop policy if exists payments_manage_finance on public.payments;
+create policy payments_read_workspace on public.payments
+  for select to authenticated using (workspace_id = (select private.current_workspace_id()));
+create policy payments_manage_finance on public.payments
+  for all to authenticated
+  using (workspace_id = (select private.current_workspace_id()) and (select private.can_manage_finance()))
+  with check (workspace_id = (select private.current_workspace_id()) and (select private.can_manage_finance()));
+
+drop policy if exists activity_read_workspace on public.activity_log;
+drop policy if exists activity_insert_workspace on public.activity_log;
+create policy activity_read_workspace on public.activity_log
+  for select to authenticated using (workspace_id = (select private.current_workspace_id()));
+create policy activity_insert_workspace on public.activity_log
+  for insert to authenticated
+  with check (workspace_id = (select private.current_workspace_id()) and actor_id = (select auth.uid()));
+
+grant usage on schema public to authenticated;
+grant select on public.workspaces, public.profiles to authenticated;
+grant select, insert, update, delete on public.customers, public.leads, public.tasks to authenticated;
+grant select, insert on public.activity_log to authenticated;
+grant select, insert, update, delete on public.invoices, public.payments to authenticated;
+
+-- Signup creates a workspace and initial admin. The role is never read from client metadata.
+create or replace function private.handle_new_nexacrm_user()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  new_workspace_id uuid;
+  person_name text;
+  workspace_name text;
+begin
+  person_name := coalesce(nullif(trim(new.raw_user_meta_data ->> 'full_name'), ''), split_part(coalesce(new.email, 'New user'), '@', 1));
+  workspace_name := coalesce(nullif(trim(new.raw_user_meta_data ->> 'workspace_name'), ''), person_name || '''s workspace');
+
+  insert into public.workspaces (name, currency)
+  values (workspace_name, 'NGN')
+  returning id into new_workspace_id;
+
+  insert into public.profiles (id, workspace_id, full_name, role)
+  values (new.id, new_workspace_id, person_name, 'admin');
+
+  return new;
+end;
+$$;
+revoke all on function private.handle_new_nexacrm_user() from public, anon, authenticated;
+grant execute on function private.handle_new_nexacrm_user() to supabase_auth_admin;
+drop trigger if exists on_nexacrm_auth_user_created on auth.users;
+create trigger on_nexacrm_auth_user_created
+  after insert on auth.users
+  for each row execute function private.handle_new_nexacrm_user();
+
+-- Never expose the legacy workspace-creation RPC that assigned elevated roles.
+do $$
+begin
+  if to_regprocedure('public.create_workspace(text)') is not null then
+    revoke all on function public.create_workspace(text) from public, anon, authenticated;
+  end if;
+end
+$$;
