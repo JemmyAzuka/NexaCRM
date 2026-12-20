@@ -42,8 +42,8 @@ create index if not exists workspace_subscriptions_status_idx on public.workspac
 alter table public.billing_plans enable row level security;
 alter table public.workspace_subscriptions enable row level security;
 revoke all on public.billing_plans,public.workspace_subscriptions from anon,authenticated;
-grant select on public.billing_plans to authenticated;
-grant select on public.workspace_subscriptions to authenticated,service_role;
+grant select on public.billing_plans to authenticated,service_role;
+grant select on public.workspace_subscriptions to authenticated;\ngrant all on public.workspace_subscriptions to service_role;
 drop policy if exists "Public plans visible to signed in users" on public.billing_plans;
 create policy "Public plans visible to signed in users" on public.billing_plans for select to authenticated using(is_public=true and is_active=true);
 drop policy if exists "Workspace members can view subscription" on public.workspace_subscriptions;
@@ -76,7 +76,7 @@ returns trigger language plpgsql security definer set search_path='' as $$
 declare wid uuid; plan_row public.billing_plans%rowtype; sub_row public.workspace_subscriptions%rowtype; used_count bigint; cap integer; resource_label text;
 begin
  wid:=coalesce(new.workspace_id,(select p.workspace_id from public.profiles p where p.id=new.id));
- select s.*,p.* into sub_row,plan_row from public.workspace_subscriptions s join public.billing_plans p on p.id=s.plan_id where s.workspace_id=wid;
+ select s,p into sub_row,plan_row from public.workspace_subscriptions s join public.billing_plans p on p.id=s.plan_id where s.workspace_id=wid;
  if not found then raise exception 'Workspace subscription is not configured'; end if;
  if sub_row.status not in ('active','trialing') then raise exception 'Workspace subscription is not active'; end if;
  if tg_table_name='customers' then cap:=plan_row.max_customers;resource_label:='customer';
