@@ -53,20 +53,22 @@ For email, add `RESEND_API_KEY` and `RESEND_FROM_EMAIL` as Edge Function secrets
 
 
 
-For scheduled outbound customer messages, the Messages tab lets staff queue email and approved WhatsApp templates for a future time. A database worker checks the queue every five minutes. Scheduled WhatsApp sends require an approved template and the customer's recorded opt-in; free-form WhatsApp text is not queued. To activate the worker, open Supabase Dashboard → Project Settings → API Keys → Legacy API Keys, copy the `service_role` JWT key (not a publishable key), then run this once in the SQL Editor:
+For scheduled outbound customer messages, the Messages tab lets staff queue email and approved WhatsApp templates for a future time. A database worker checks the queue every five minutes. Scheduled WhatsApp sends require an approved template and the customer's recorded opt-in; free-form WhatsApp text is not queued.
+
+To activate the worker, create a long random token (for example, run `openssl rand -hex 32` on your own computer). Add it as `CRON_SECRET` in [Supabase Edge Function Secrets](https://supabase.com/dashboard/project/eityouqodufhqccwtgxc/functions/secrets), then store the same value in Supabase Vault by running this once in the SQL Editor:
 
 ```sql
 select vault.create_secret(
-  'PASTE_SERVICE_ROLE_JWT_KEY_HERE',
-  'nexacrm_service_role_key',
+  'PASTE_THE_SAME_CRON_SECRET_HERE',
+  'nexacrm_cron_secret',
   'NexaCRM scheduled message worker authorization'
 )
 where not exists (
-  select 1 from vault.secrets where name = 'nexacrm_service_role_key'
+  select 1 from vault.secrets where name = 'nexacrm_cron_secret'
 );
 ```
 
-Do not paste this key into chat, frontend environment variables or GitHub. The key remains encrypted in Supabase Vault; the cron job reads it only to call the protected `process-scheduled-messages` Edge Function. The worker will send queued messages only after this Vault secret and the relevant Resend or WhatsApp provider secrets are configured.
+Do not paste the token into chat, frontend environment variables or GitHub. The cron job sends this dedicated token to the protected `process-scheduled-messages` Edge Function; the worker uses its server-side Supabase credentials internally. The project URL and publishable key are already stored in Vault. The worker sends queued messages only after this token and the relevant Resend or WhatsApp provider secrets are configured. The worker runs every five minutes and claims each scheduled message once; interrupted sends are marked failed after 15 minutes rather than retried automatically, so check the provider before scheduling a replacement.
 
 Email confirmation behavior depends on the Supabase Auth settings. If confirmation is enabled, new users must confirm their email before signing in.
 
