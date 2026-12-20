@@ -9,6 +9,8 @@ A responsive CRM workspace for business teams, built with Next.js and Supabase.
 - Shared customer records, sales leads and tasks stored in PostgreSQL
 - Workspace-level Row Level Security policies
 - Customer search, lead stage updates and task completion
+- Admin-only staff invitation emails, workspace role management and account deactivation
+- Invitation acceptance automatically provisions the invited user in the inviting workspace
 - Overview metrics and basic reports
 - Nigerian naira (NGN) as the default currency
 - Responsive desktop and mobile-browser layout
@@ -41,7 +43,7 @@ The database contains workspaces, profiles, customers, leads, tasks, invoices, p
 
 ## Current limits
 
-The live app currently syncs customers, leads and tasks. Invoices and payments have database tables but no user interface or payment gateway connection yet. Team invitations and staff administration, WhatsApp Business, email campaigns, automations, advanced reporting, audit workflows and native mobile apps remain future work.
+The live app currently syncs customers, leads and tasks. Invoices and payments have database tables but no user interface or payment gateway connection yet. WhatsApp Business, email campaigns, automations, advanced reporting, audit workflows and native mobile apps remain future work. Staff invitations and basic administration are implemented; email delivery still depends on the Supabase Auth email provider and SMTP configuration.
 
 Email confirmation behavior depends on the Supabase Auth settings. If confirmation is enabled, new users must confirm their email before signing in.
 
