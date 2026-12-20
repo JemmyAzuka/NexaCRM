@@ -16,7 +16,7 @@ Deno.serve(async(req:Request)=>{
  if(planError||!plan)return json({error:"Plan not found."},404);if(plan.is_free)return json({error:"Free plan does not require checkout."},400);
  const price=interval==="year"?plan.stripe_yearly_price_id:plan.stripe_monthly_price_id;if(!price)return json({error:"This plan is not available for online checkout yet."},409);
  const {data:sub}=await admin.from("workspace_subscriptions").select("stripe_customer_id,status").eq("workspace_id",profile.workspace_id).maybeSingle();
- if(sub?.status==="active"||sub?.status==="trialing")return json({error:"This workspace already has an active paid subscription. Use the billing portal to change or cancel it."},409);
+ if(sub?.stripe_customer_id&&sub.status!=="canceled"&&sub.status!=="incomplete_expired")return json({error:"This workspace already has a Stripe subscription record. Use the billing portal to change or resolve it."},409);
  const {data:workspace}=await admin.from("workspaces").select("name").eq("id",profile.workspace_id).maybeSingle();
  const form=new URLSearchParams();form.set("mode","subscription");form.set("line_items[0][price]",price);form.set("line_items[0][quantity]","1");form.set("success_url",appUrl.replace(/\/$/,"")+"/?billing=success");form.set("cancel_url",appUrl.replace(/\/$/,"")+"/?billing=cancelled");form.set("allow_promotion_codes","true");
  if(sub?.stripe_customer_id)form.set("customer",sub.stripe_customer_id);else if(auth.user.email)form.set("customer_email",auth.user.email);
