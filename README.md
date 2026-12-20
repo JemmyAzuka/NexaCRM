@@ -1,19 +1,25 @@
 # NexaCRM
 
-A responsive CRM starter for general business teams. The first release includes a working browser interface for customer records, sales leads, tasks and basic reporting.
+A responsive CRM workspace for business teams, built with Next.js and Supabase.
 
-## Included
-- Responsive desktop and mobile-browser interface
-- Customer list, search and customer creation
-- Sales pipeline with editable lead stages
-- Task creation and completion tracking
-- Basic customer and pipeline reports
-- Browser local-storage persistence for the prototype
-- Supabase-compatible PostgreSQL schema for workspaces, team roles, customers, leads, tasks, invoices, payments and activity logs
-- NGN (Nigerian naira) as the default currency
+## Connected features
+
+- Supabase email/password sign-up, sign-in and sign-out
+- New account setup creates a separate workspace and assigns its creator the initial admin role
+- Shared customer records, sales leads and tasks stored in PostgreSQL
+- Workspace-level Row Level Security policies
+- Customer search, lead stage updates and task completion
+- Overview metrics and basic reports
+- Nigerian naira (NGN) as the default currency
+- Responsive desktop and mobile-browser layout
 
 ## Run locally
+
 Requirements: Node.js 18.17+ and npm.
+
+1. Clone the repository.
+2. Copy `.env.example` to `.env.local`.
+3. Install dependencies and start the development server:
 
 ```bash
 npm install
@@ -22,23 +28,30 @@ npm run dev
 
 Open http://localhost:3000.
 
-## Data and production status
-The current UI stores its demo workspace in the browser's local storage. It does **not** yet authenticate users or sync records between devices. The SQL file is a database starting point; it is not automatically applied by the app. Row-level security is enabled without permissive policies, so data is denied by default until reviewed workspace membership policies are added.
+The Supabase project URL and publishable key are already listed in `.env.example`. Publishable keys are intended for browser use; never put a Supabase secret or service-role key in a `NEXT_PUBLIC_` variable.
 
-WhatsApp Business, email sending, payment processing, invoices UI, staff administration, automation, audit-ready reporting and native mobile apps are not connected in this initial code drop. Do not add live API secrets to the repository.
+## Supabase project
 
-## Supabase setup (next integration step)
-1. Create a Supabase project.
-2. Review and apply `supabase/schema.sql` in the SQL editor.
-3. Implement and test workspace membership RLS policies before exposing tables to clients.
-4. Add project URL and anon key to a local `.env.local` based on `.env.example`.
-5. Implement server-side authentication and authorization before production use.
+- Project: NexaCRM
+- Project reference: `eityouqodufhqccwtgxc`
+- URL: https://eityouqodufhqccwtgxc.supabase.co
+- Database currency default: NGN
+
+The database contains workspaces, profiles, customers, leads, tasks, invoices, payments and activity logs. Row Level Security is enabled on all public application tables. Workspace membership policies are active. The signup trigger in `supabase/migrations/20261220000000_bootstrap_workspace_on_signup.sql` creates a workspace and first admin profile for each new account; the role is assigned by the database and is not taken from editable signup metadata.
+
+## Current limits
+
+The live app currently syncs customers, leads and tasks. Invoices and payments have database tables but no user interface or payment gateway connection yet. Team invitations and staff administration, WhatsApp Business, email campaigns, automations, advanced reporting, audit workflows and native mobile apps remain future work.
+
+Email confirmation behavior depends on the Supabase Auth settings. If confirmation is enabled, new users must confirm their email before signing in.
 
 ## Deployment
-This is a Next.js app and can be deployed to a compatible Node.js host or Vercel. Configure environment variables in the host dashboard. A deployment URL and production integrations have not been created by this repository commit.
+
+This is a Next.js app and can be deployed to a compatible Node.js host or Vercel. Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` in the deployment environment. No hosted deployment URL has been created yet.
 
 ## Security notes
-- Do not use sample customer data as real customer records.
-- Keep service-role keys and payment provider secrets server-side only.
-- Enforce tenant isolation and role permissions in the database, not just in the UI.
-- Have payment, privacy, messaging and retention workflows reviewed before launch.
+
+- Never expose a Supabase secret or service-role key in browser code or the repository.
+- Keep tenant isolation and permissions enforced in PostgreSQL RLS, not only in the interface.
+- Review payment, privacy, messaging and data-retention workflows before enabling those integrations.
+- The repository changes have not yet been run through a local production build; run `npm run build` before deployment.
