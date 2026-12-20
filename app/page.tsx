@@ -43,7 +43,7 @@ export default function Home() {
   const loadWorkspace = useCallback(async (userId: string) => {
     if (!supabase) return;
     setLoading(true); setError("");
-    const { data: p, error: profileError } = await supabase.from("profiles").select("id,workspace_id,full_name,role").eq("id", userId).single();
+    const { data: p, error: profileError } = await supabase.from("profiles").select("id,workspace_id,full_name,role,is_active").eq("id", userId).single();
     if (profileError || !p?.workspace_id) {
       setError("Your account is signed in, but its workspace profile was not found. Contact your workspace administrator.");
       setProfile(null); setLoading(false); return;
@@ -206,7 +206,7 @@ export default function Home() {
   return <div className="shell">
     <aside className="sidebar"><div className="brand">nexa<span>crm.</span></div><div className="nav-label">Workspace</div><nav className="nav-list">{nav.map(n => <button key={n.name} className={"nav-item " + (tab === n.name ? "active" : "")} onClick={() => { setTab(n.name); setQuery(""); }}><n.icon size={17}/>{n.name}</button>)}</nav><div className="side-bottom"><div className="nav-item"><div className="avatar">{(profile?.full_name || user.email || "U").slice(0, 1).toUpperCase()}</div><div>{profile?.full_name || user.email}<div className="sub" style={{ color: "#9ba9c2" }}>{nice(profile?.role || "member")}</div></div></div><button className="nav-item" onClick={signOut}><LogOut size={16}/>Sign out</button></div></aside>
     <main className="main"><header className="topbar"><div><div className="eyebrow">{profile?.full_name ? "Workspace / " + tab : tab}</div><h1>{tab === "Overview" ? "Your business at a glance" : tab}</h1></div><div className="user"><button className="btn secondary" onClick={() => user && loadWorkspace(user.id)} aria-label="Refresh data"><RefreshCw size={15}/></button><div className="avatar">{(profile?.full_name || user.email || "U").slice(0, 1).toUpperCase()}</div><span>{profile?.full_name || user.email}</span></div></header>
-      {error && <div className="alert error" style={{ marginBottom: 16 }}>{error}</div>}
+      {error && <div className="alert error" style={{ marginBottom: 16 }}>{error}</div>}{notice && <div className="alert" style={{ marginBottom: 16 }}>{notice}</div>}
       {loading ? <div className="loading"><LoaderCircle className="spin"/> Loading your workspace…</div> : <>
       {tab === "Overview" && <><div className="eyebrow">Live records from your shared workspace.</div><section className="stats">
         <Stat icon={<Users size={17}/>} label="Total customers" value={String(customers.length)} foot="Saved in this workspace"/>
@@ -220,7 +220,7 @@ export default function Home() {
       {tab === "Staff" && <><div className="toolbar"><div className="eyebrow">Manage workspace access and staff roles.</div><button className="btn" style={{ marginLeft: "auto" }} onClick={() => { setError(""); setNotice(""); setModal("invite"); }}><UserPlus size={15}/> Invite staff</button></div>
         <div className="page-card"><h2 className="section-title">Team members ({staff.length})</h2><div className="table-wrap"><table><thead><tr><th>Team member</th><th>Role</th><th>Access</th><th>Joined</th><th>Action</th></tr></thead><tbody>
           {staff.map(member => <tr key={member.id}><td><div className="person">{member.full_name || "Team member"}</div><div className="sub">{member.id === user.id ? "You" : member.id.slice(0, 8)}</div></td>
-            <td>{member.role === "super_admin" || member.id === user.id ? nice(member.role) : <select aria-label={"Role for " + member.full_name} value={member.role} onChange={e => changeStaffRole(member.id, e.target.value)}><option value="sales_manager">Sales Manager</option><option value="sales_agent">Sales Agent</option><option value="accountant">Accountant</option><option value="support_agent">Support Agent</option>{profile?.role === "super_admin" && <option value="admin">Admin</option>}</select>}</td>
+            <td>{member.role === "super_admin" || member.id === user.id ? nice(member.role) : <select aria-label={"Role for " + member.full_name} value={member.role} onChange={e => changeStaffRole(member.id, e.target.value)}><option value="sales_manager">Sales Manager</option><option value="sales_agent">Sales Agent</option><option value="accountant">Accountant</option><option value="support_agent">Support Agent</option>{member.role === "admin" && profile?.role !== "super_admin" && <option value="admin" disabled>Admin</option>}{profile?.role === "super_admin" && <option value="admin">Admin</option>}</select>}</td>
             <td><span className={"pill " + (member.is_active ? "green" : "gray")}>{member.is_active ? "Active" : "Inactive"}</span></td>
             <td>{new Date(member.created_at).toLocaleDateString()}</td>
             <td>{member.id === user.id || member.role === "super_admin" ? "—" : <button className="btn secondary" onClick={() => setStaffActive(member.id, !member.is_active)}>{member.is_active ? "Deactivate" : "Reactivate"}</button>}</td>
