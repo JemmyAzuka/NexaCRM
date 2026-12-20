@@ -3,12 +3,14 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import {
   LayoutDashboard, Users, KanbanSquare, CheckSquare, ChartNoAxesCombined,
-  Plus, Search, LogOut, X, CircleDollarSign, LoaderCircle, RefreshCw
+  Plus, LogOut, X, CircleDollarSign, LoaderCircle, RefreshCw, UserPlus, ShieldCheck
 } from "lucide-react";
 import { getSupabaseClient } from "@/lib/supabase";
 
-type Tab = "Overview" | "Customers" | "Pipeline" | "Tasks" | "Reports";
-type Profile = { id: string; workspace_id: string; full_name: string; role: string };
+type Tab = "Overview" | "Customers" | "Pipeline" | "Tasks" | "Reports" | "Staff";
+type Profile = { id: string; workspace_id: string; full_name: string; role: string; is_active: boolean };
+type StaffMember = { id: string; full_name: string; role: string; is_active: boolean; created_at: string };
+type StaffInvitation = { id: string; email: string; role: string; invited_user_id: string | null; created_at: string; expires_at: string };
 type Customer = { id: string; name: string; company: string; email: string | null; status: "active" | "prospect" | "inactive"; lifetime_value: number };
 type Lead = { id: string; contact_name: string; company: string; value: number; stage: "new" | "qualified" | "proposal" | "negotiation" | "won" | "lost" };
 type Task = { id: string; title: string; due_at: string | null; status: "open" | "in_progress" | "done" };
@@ -24,6 +26,9 @@ export default function Home() {
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [leads, setLeads] = useState<Lead[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
+  const [staff, setStaff] = useState<StaffMember[]>([]);
+  const [invitations, setInvitations] = useState<StaffInvitation[]>([]);
+  const [inviteForm, setInviteForm] = useState({ name: "", email: "", role: "sales_agent" });
   const [tab, setTab] = useState<Tab>("Overview");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -32,7 +37,7 @@ export default function Home() {
   const [authMode, setAuthMode] = useState<AuthMode>("signin");
   const [authForm, setAuthForm] = useState({ name: "", workspace: "", email: "", password: "" });
   const [query, setQuery] = useState("");
-  const [modal, setModal] = useState<"customer" | "lead" | "task" | null>(null);
+  const [modal, setModal] = useState<"customer" | "lead" | "task" | "invite" | null>(null);
   const [form, setForm] = useState({ name: "", company: "", email: "", value: "", title: "", due: "" });
 
   const loadWorkspace = useCallback(async (userId: string) => {
@@ -44,16 +49,22 @@ export default function Home() {
       setProfile(null); setLoading(false); return;
     }
     setProfile(p as Profile);
-    const [c, l, t] = await Promise.all([
+    const [c, l, t, team, invites] = await Promise.all([
       supabase.from("customers").select("id,name,company,email,status,lifetime_value").order("created_at", { ascending: false }),
       supabase.from("leads").select("id,contact_name,company,value,stage").order("created_at", { ascending: false }),
-      supabase.from("tasks").select("id,title,due_at,status").order("created_at", { ascending: false })
+      supabase.from("tasks").select("id,title,due_at,status").order("created_at", { ascending: false }),
+      supabase.from("profiles").select("id,full_name,role,is_active,created_at").eq("workspace_id", p.workspace_id).order("created_at", { ascending: true }),
+      ["admin", "super_admin"].includes(p.role)
+        ? supabase.from("workspace_invitations").select("id,email,role,invited_user_id,created_at,expires_at").eq("workspace_id", p.workspace_id).order("created_at", { ascending: false })
+        : Promise.resolve({ data: [], error: null })
     ]);
-    const dataError = c.error || l.error || t.error;
+    const dataError = c.error || l.error || t.error || team.error || invites.error;
     if (dataError) setError(dataError.message);
     setCustomers((c.data || []) as Customer[]);
     setLeads((l.data || []) as Lead[]);
     setTasks((t.data || []) as Task[]);
+    setStaff((team.data || []) as StaffMember[]);
+    setInvitations((invites.data || []) as StaffInvitation[]);
     setLoading(false);
   }, [supabase]);
 
@@ -101,6 +112,44 @@ export default function Home() {
   }
 
   async function signOut() { if (supabase) await supabase.auth.signOut(); }
+
+  async function sendInvite(e: FormEvent) {
+    e.preventDefault();
+    if (!supabase || !user) return;
+    setSaving(true); setError(""); setNotice("");
+    const { data, error: inviteError } = await supabase.functions.invoke("invite-staff", {
+      body: { email: inviteForm.email.trim(), full_name: inviteForm.name.trim(), role: inviteForm.role }
+    });
+    if (inviteError) setError(inviteError.message);
+    else if (data?.error) setError(data.error);
+    else {
+      setNotice(data?.message || "Invitation sent.");
+      setModal(null);
+      setInviteForm({ name: "", email: "", role: "sales_agent" });
+      await loadWorkspace(user.id);
+    }
+    setSaving(false);
+  }
+
+  async function changeStaffRole(memberId: string, role: string) {
+    if (!supabase || !user) return;
+    setError("");
+    const { error: roleError } = await supabase.rpc("change_workspace_member_role", {
+      target_member_id: memberId, new_role: role
+    });
+    if (roleError) setError(roleError.message);
+    else await loadWorkspace(user.id);
+  }
+
+  async function setStaffActive(memberId: string, active: boolean) {
+    if (!supabase || !user) return;
+    setError("");
+    const { error: activeError } = await supabase.rpc("set_workspace_member_active", {
+      target_member_id: memberId, make_active: active
+    });
+    if (activeError) setError(activeError.message);
+    else await loadWorkspace(user.id);
+  }
 
   async function saveRecord(e: FormEvent) {
     e.preventDefault();
@@ -150,7 +199,8 @@ export default function Home() {
   const nav: { name: Tab; icon: typeof LayoutDashboard }[] = [
     { name: "Overview", icon: LayoutDashboard }, { name: "Customers", icon: Users },
     { name: "Pipeline", icon: KanbanSquare }, { name: "Tasks", icon: CheckSquare },
-    { name: "Reports", icon: ChartNoAxesCombined }
+    { name: "Reports", icon: ChartNoAxesCombined },
+    ...(profile && ["admin", "super_admin"].includes(profile.role) ? [{ name: "Staff" as Tab, icon: ShieldCheck }] : [])
   ];
 
   return <div className="shell">
@@ -167,12 +217,25 @@ export default function Home() {
       {tab === "Customers" && <><div className="toolbar"><input className="search" style={{ flex: 1 }} placeholder="Search customers…" value={query} onChange={e => setQuery(e.target.value)}/><button className="btn" onClick={() => setModal("customer")}><Plus size={15}/> Add customer</button></div><div className="page-card"><CustomerTable customers={filtered}/></div></>}
       {tab === "Pipeline" && <><div className="toolbar"><div className="eyebrow">Move deals through your sales stages.</div><button className="btn" style={{ marginLeft: "auto" }} onClick={() => setModal("lead")}><Plus size={15}/> Add lead</button></div><div className="pipeline">{stages.map(stage => <div className="stage" key={stage}><div className="stage-head">{nice(stage)}<span>{leads.filter(l => l.stage === stage).length}</span></div>{leads.filter(l => l.stage === stage).map(l => <div className="lead" key={l.id}><strong>{l.contact_name}</strong><small>{l.company}</small><p style={{ fontWeight: 700, margin: "10px 0" }}>{money(l.value)}</p><select aria-label={"Move " + l.contact_name} value={l.stage} onChange={e => moveLead(l.id, e.target.value as Lead["stage"])}>{stages.map(s => <option key={s} value={s}>{nice(s)}</option>)}</select></div>)}</div>)}</div></>}
       {tab === "Tasks" && <><div className="toolbar"><div className="eyebrow">Shared follow-ups for your team.</div><button className="btn" style={{ marginLeft: "auto" }} onClick={() => setModal("task")}><Plus size={15}/> Add task</button></div><div className="page-card"><TaskList tasks={tasks} toggle={toggleTask}/></div></>}
+      {tab === "Staff" && <><div className="toolbar"><div className="eyebrow">Manage workspace access and staff roles.</div><button className="btn" style={{ marginLeft: "auto" }} onClick={() => { setError(""); setNotice(""); setModal("invite"); }}><UserPlus size={15}/> Invite staff</button></div>
+        <div className="page-card"><h2 className="section-title">Team members ({staff.length})</h2><div className="table-wrap"><table><thead><tr><th>Team member</th><th>Role</th><th>Access</th><th>Joined</th><th>Action</th></tr></thead><tbody>
+          {staff.map(member => <tr key={member.id}><td><div className="person">{member.full_name || "Team member"}</div><div className="sub">{member.id === user.id ? "You" : member.id.slice(0, 8)}</div></td>
+            <td>{member.role === "super_admin" || member.id === user.id ? nice(member.role) : <select aria-label={"Role for " + member.full_name} value={member.role} onChange={e => changeStaffRole(member.id, e.target.value)}><option value="sales_manager">Sales Manager</option><option value="sales_agent">Sales Agent</option><option value="accountant">Accountant</option><option value="support_agent">Support Agent</option>{profile?.role === "super_admin" && <option value="admin">Admin</option>}</select>}</td>
+            <td><span className={"pill " + (member.is_active ? "green" : "gray")}>{member.is_active ? "Active" : "Inactive"}</span></td>
+            <td>{new Date(member.created_at).toLocaleDateString()}</td>
+            <td>{member.id === user.id || member.role === "super_admin" ? "—" : <button className="btn secondary" onClick={() => setStaffActive(member.id, !member.is_active)}>{member.is_active ? "Deactivate" : "Reactivate"}</button>}</td>
+          </tr>)}
+        </tbody></table>{!staff.length && <div className="empty">No team members found.</div>}</div></div>
+        <div className="page-card" style={{ marginTop: 16 }}><h2 className="section-title">Invitations</h2><div className="table-wrap"><table><thead><tr><th>Email</th><th>Role</th><th>Status</th><th>Sent</th><th>Expires</th></tr></thead><tbody>
+          {invitations.map(invite => <tr key={invite.id}><td>{invite.email}</td><td>{nice(invite.role)}</td><td><span className="pill orange">{invite.invited_user_id ? "Invite sent" : "Pending"}</span></td><td>{new Date(invite.created_at).toLocaleDateString()}</td><td>{new Date(invite.expires_at).toLocaleDateString()}</td></tr>)}
+        </tbody></table>{!invitations.length && <div className="empty">No invitations yet. Invite a teammate to get started.</div>}</div></div>
+      </>}
       {tab === "Reports" && <><section className="stats"><Stat label="Customer records" value={String(customers.length)} foot="All saved customers"/><Stat label="Customer value" value={money(customers.reduce((s, c) => s + Number(c.lifetime_value), 0))} foot="Recorded lifetime value"/><Stat label="Pipeline value" value={money(pipelineValue)} foot="Open opportunities"/><Stat label="Tasks completed" value={String(tasks.filter(t => t.status === "done").length)} foot={"Of " + tasks.length + " tasks"}/></section><div className="content-grid"><section className="card"><h2 className="section-title">Pipeline by stage</h2>{stages.map(s => <div key={s} style={{ marginBottom: 15 }}><div style={{ display: "flex", justifyContent: "space-between", fontSize: 12 }}><span>{nice(s)}</span><b>{leads.filter(l => l.stage === s).length} leads</b></div><div className="bar"><span style={{ width: (leads.length ? leads.filter(l => l.stage === s).length / leads.length * 100 : 0) + "%" }}/></div></div>)}</section><section className="card"><h2 className="section-title">Customer status</h2>{(["active", "prospect", "inactive"] as const).map(s => <div className="activity" key={s}><div className="dot"/><div style={{ flex: 1 }}>{nice(s)}<small>{customers.filter(c => c.status === s).length} customers</small></div><b>{customers.length ? Math.round(customers.filter(c => c.status === s).length / customers.length * 100) : 0}%</b></div>)}</section></div></>}
       </>}
     </main>
-    {modal && <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) setModal(null); }}><form className="modal" onSubmit={saveRecord}><div className="modal-head"><h2>{modal === "customer" ? "Add customer" : modal === "lead" ? "Add sales lead" : "Create task"}</h2><button type="button" className="close" onClick={() => setModal(null)}><X/></button></div>
-      {modal === "task" ? <><div className="field"><label>Task title</label><input required value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} placeholder="What needs to be done?"/></div><div className="field"><label>Due date</label><input type="date" value={form.due} onChange={e => setForm({ ...form, due: e.target.value })}/></div></> : <><div className="form-row"><div className="field"><label>Contact name</label><input required value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} placeholder="Full name"/></div><div className="field"><label>Company</label><input value={form.company} onChange={e => setForm({ ...form, company: e.target.value })} placeholder="Company name"/></div></div>{modal === "customer" && <div className="field"><label>Email address</label><input type="email" value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} placeholder="name@company.com"/></div>}<div className="field"><label>{modal === "lead" ? "Deal value (₦)" : "Customer value (₦)"}</label><input type="number" min="0" value={form.value} onChange={e => setForm({ ...form, value: e.target.value })} placeholder="0"/></div></>}
-      <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 18 }}><button type="button" className="btn secondary" onClick={() => setModal(null)}>Cancel</button><button className="btn" disabled={saving}>{saving ? "Saving…" : "Save"}</button></div></form></div>}
+    {modal && <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) setModal(null); }}><form className="modal" onSubmit={modal === "invite" ? sendInvite : saveRecord}><div className="modal-head"><h2>{modal === "customer" ? "Add customer" : modal === "lead" ? "Add sales lead" : modal === "invite" ? "Invite a teammate" : "Create task"}</h2><button type="button" className="close" onClick={() => setModal(null)}><X/></button></div>
+      {modal === "invite" ? <><div className="field"><label>Full name</label><input value={inviteForm.name} onChange={e => setInviteForm({ ...inviteForm, name: e.target.value })} placeholder="Teammate name"/></div><div className="field"><label>Email address</label><input required type="email" value={inviteForm.email} onChange={e => setInviteForm({ ...inviteForm, email: e.target.value })} placeholder="name@company.com"/></div><div className="field"><label>Staff role</label><select value={inviteForm.role} onChange={e => setInviteForm({ ...inviteForm, role: e.target.value })}><option value="sales_agent">Sales Agent</option><option value="sales_manager">Sales Manager</option><option value="accountant">Accountant</option><option value="support_agent">Support Agent</option>{profile?.role === "super_admin" && <option value="admin">Admin</option>}</select></div><p className="sub" style={{ fontSize: 11, lineHeight: 1.6 }}>The invitation email lets your teammate finish setting up their account. They will join this workspace with the role selected above.</p></> : modal === "task" ? <><div className="field"><label>Task title</label><input required value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} placeholder="What needs to be done?"/></div><div className="field"><label>Due date</label><input type="date" value={form.due} onChange={e => setForm({ ...form, due: e.target.value })}/></div></> : <><div className="form-row"><div className="field"><label>Contact name</label><input required value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} placeholder="Full name"/></div><div className="field"><label>Company</label><input value={form.company} onChange={e => setForm({ ...form, company: e.target.value })} placeholder="Company name"/></div></div>{modal === "customer" && <div className="field"><label>Email address</label><input type="email" value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} placeholder="name@company.com"/></div>}<div className="field"><label>{modal === "lead" ? "Deal value (₦)" : "Customer value (₦)"}</label><input type="number" min="0" value={form.value} onChange={e => setForm({ ...form, value: e.target.value })} placeholder="0"/></div></>}
+      <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 18 }}><button type="button" className="btn secondary" onClick={() => setModal(null)}>Cancel</button><button className="btn" disabled={saving}>{saving ? (modal === "invite" ? "Sending…" : "Saving…") : modal === "invite" ? "Send invitation" : "Save"}</button></div></form></div>}
   </div>;
 }
 
