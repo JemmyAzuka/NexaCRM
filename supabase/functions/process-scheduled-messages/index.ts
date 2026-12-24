@@ -12,7 +12,8 @@ const escapeHtml=(v:string)=>v.replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">
 
 Deno.serve(async(req:Request)=>{
  if(req.method!=="POST")return json({error:"Method not allowed"},405);
- const auth=(req.headers.get("Authorization")||"").replace(/^Bearer\\s+/i,"");
+ const authorization=req.headers.get("Authorization")||"";
+ const auth=authorization.toLowerCase().startsWith("bearer ")?authorization.slice(7).trim():"";
  const url=Deno.env.get("SUPABASE_URL");
  const secretKeysRaw=Deno.env.get("SUPABASE_SECRET_KEYS")||"";
  let serviceKey="";
