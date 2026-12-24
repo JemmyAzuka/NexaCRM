@@ -82,7 +82,7 @@ Supabase Auth invitation and confirmation email delivery also requires a product
 
 ## Deployment and verification
 
-The project has a GitHub Actions workflow that installs dependencies and runs a Next.js production build on pushes. The latest recorded build on the current main commit passed. No public deployment URL has been created yet.
+The project has a GitHub Actions workflow that installs dependencies and runs a Next.js production build on pushes and pull requests. Check the repository's Actions tab for the latest run result. No public deployment URL has been created yet.
 
 Before production launch, complete end-to-end tests for signup, workspace isolation, staff invitations, tenant credential save/read/disconnect, email and WhatsApp sends, scheduled messages, Paystack, Flutterwave and Stripe sandbox transactions, external payment-link flows and additional provider adapters, backups, monitoring, rate limits, and abuse protection. Native mobile apps, activation of paid platform subscriptions, legal documents and production deployment remain to be completed.
 
