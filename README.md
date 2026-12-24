@@ -130,3 +130,23 @@ To enable the first platform operator, add the operator's verified Supabase Auth
 ### Workspace suspension and platform overrides
 
 The platform console can suspend or restore a business workspace and can apply a manual plan/status override when that workspace does not have a Stripe-managed subscription. A manual override is limited to active/trialing status and an active plan. Stripe-managed subscriptions must be changed in the Stripe billing portal to avoid webhook reconciliation overwriting a manual database change. Suspension blocks workspace-scoped RLS access and is also checked by customer messaging, scheduled message delivery, staff administration, provider integration management, invoice checkout and platform subscription checkout. Suspension reason and all changes are recorded in the platform audit log.
+
+## Deploy on Netlify
+
+NexaCRM is configured for Netlify's managed Next.js runtime. Netlify detects Next.js 14 and installs its maintained OpenNext adapter automatically; do not add a static SPA fallback or pin the adapter version.
+
+1. Sign in to Netlify and choose **Add new project → Import an existing project**.
+2. Connect GitHub and select `JemmyAzuka/NexaCRM`, branch `main`.
+3. Keep the repository build settings from `netlify.toml`: build command `npm run build`, publish directory `.next`, Node.js 22.
+4. In **Project configuration → Environment variables**, add these two values from `.env.example` for the **Production** and **Deploy Preview** contexts:
+   - `NEXT_PUBLIC_SUPABASE_URL`
+   - `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
+   These are the public Supabase project URL and publishable key. Never add a Supabase secret/service-role key to Netlify's `NEXT_PUBLIC_*` variables.
+5. Trigger the first deploy. Netlify's Next.js runtime handles the app routes and server-side features; do not add a `/* /index.html 200` redirect.
+6. After Netlify assigns the site URL, open Supabase **Authentication → URL Configuration** and set the Site URL to the deployed HTTPS origin. Add the production origin and any preview origin you intend to use to the allowed Redirect URLs.
+7. Set the Supabase Edge Function secret `NEXACRM_APP_URL` to the production HTTPS origin. This is used for platform subscription checkout and billing-portal return links. Redeploy the relevant Edge Functions after changing their secrets if required by the Supabase deployment workflow.
+8. Test signup, sign-in, password recovery, staff invitations, and the platform billing return flow on the deployed site before sharing it publicly.
+
+The Supabase database and Edge Functions remain hosted on Supabase; Netlify hosts the Next.js web app. Tenant provider keys, platform Stripe secrets, Meta webhook secrets, and other server-only credentials belong in Supabase Vault or Supabase Edge Function Secrets, not in Netlify's public build variables.
+
+The repository currently has no custom domain or connected Netlify site. The first import and authorization of the Netlify account must be completed by an account owner in the Netlify dashboard.
