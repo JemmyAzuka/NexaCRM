@@ -68,7 +68,7 @@ The following are platform-level settings, not information that each NexaCRM cus
 - `CRON_SECRET` for authorizing the scheduled-message worker.
 - `WHATSAPP_APP_SECRET` and `WHATSAPP_WEBHOOK_VERIFY_TOKEN` for the Meta webhook endpoint. These belong to the NexaCRM Meta app/webhook configuration, not to individual workspace WhatsApp tokens.
 
-To activate scheduled customer messaging, generate a long random token on the platform operator's own computer (for example, `openssl rand -hex 32`). Add it as `CRON_SECRET` in [Supabase Edge Function Secrets](https://supabase.com/dashboard/project/eityouqodufhqccwtgxc/functions/secrets), then store the same value in Supabase Vault under the name `nexacrm_cron_secret` using the SQL Editor. Never put it in frontend settings or source control.
+The scheduled-message authorization token is generated automatically by the database migration and stored in Supabase Vault as `nexacrm_cron_secret`. The worker retrieves it server-side for constant-time comparison; no `CRON_SECRET` Edge Function setting or manual token copy is required. The token is never returned to the browser or committed to source control.
 
 The scheduled-message worker checks the queue every five minutes. It claims each scheduled message once; interrupted sends are marked failed after 15 minutes rather than retried automatically. Check the provider dashboard before scheduling a replacement.
 
@@ -82,9 +82,9 @@ Supabase Auth invitation and confirmation email delivery also requires a product
 
 ## Deployment and verification
 
-The project has a GitHub Actions workflow that installs dependencies and runs a Next.js production build on pushes. The latest build is being checked. No public deployment URL has been created yet.
+The project has a GitHub Actions workflow that installs dependencies and runs a Next.js production build on pushes. The latest recorded build on the current main commit passed. No public deployment URL has been created yet.
 
-Before production launch, complete end-to-end tests for signup, workspace isolation, staff invitations, tenant credential save/read/disconnect, email and WhatsApp sends, scheduled messages, Paystack, Flutterwave and Stripe sandbox transactions, external payment-link flows and additional provider adapters, backups, monitoring, rate limits, and abuse protection. Native mobile apps, subscription billing, legal documents and production deployment remain to be completed.
+Before production launch, complete end-to-end tests for signup, workspace isolation, staff invitations, tenant credential save/read/disconnect, email and WhatsApp sends, scheduled messages, Paystack, Flutterwave and Stripe sandbox transactions, external payment-link flows and additional provider adapters, backups, monitoring, rate limits, and abuse protection. Native mobile apps, activation of paid platform subscriptions, legal documents and production deployment remain to be completed.
 
 ## Security notes
 
