@@ -65,7 +65,7 @@ WhatsApp free-form text is subject to Meta's 24-hour customer-service window; ou
 The following are platform-level settings, not information that each NexaCRM customer needs to supply:
 
 - Supabase project credentials and hosting configuration.
-- `CRON_SECRET` for authorizing the scheduled-message worker.
+- The Vault-generated scheduled-message worker authorization token.
 - `WHATSAPP_APP_SECRET` and `WHATSAPP_WEBHOOK_VERIFY_TOKEN` for the Meta webhook endpoint. These belong to the NexaCRM Meta app/webhook configuration, not to individual workspace WhatsApp tokens.
 
 The scheduled-message authorization token is generated automatically by the database migration and stored in Supabase Vault as `nexacrm_cron_secret`. The worker retrieves it server-side for constant-time comparison; no `CRON_SECRET` Edge Function setting or manual token copy is required. The token is never returned to the browser or committed to source control.
