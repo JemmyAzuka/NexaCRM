@@ -12,12 +12,17 @@ const escapeHtml=(v:string)=>v.replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">
 
 Deno.serve(async(req:Request)=>{
  if(req.method!=="POST")return json({error:"Method not allowed"},405);
- const auth=(req.headers.get("Authorization")||"").replace(/^Bearer\s+/i,"");
- const cronSecret=Deno.env.get("CRON_SECRET")||"";
- if(!cronSecret||!safeEqual(auth,cronSecret))return json({error:"Scheduled worker authorization required"},401);
- const url=Deno.env.get("SUPABASE_URL"),serviceKey=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+ const auth=(req.headers.get("Authorization")||"").replace(/^Bearer\\s+/i,"");
+ const url=Deno.env.get("SUPABASE_URL");
+ const secretKeysRaw=Deno.env.get("SUPABASE_SECRET_KEYS")||"";
+ let serviceKey="";
+ if(secretKeysRaw){try{serviceKey=JSON.parse(secretKeysRaw).default||"";}catch{serviceKey="";}}
+ if(!serviceKey)serviceKey=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")||"";
  if(!url||!serviceKey)return json({error:"Scheduled worker database credentials are unavailable"},503);
  const db=createClient(url,serviceKey,{auth:{autoRefreshToken:false,persistSession:false}});
+ const {data:cronSecret,error:secretError}=await db.rpc("get_nexacrm_cron_secret");
+ if(secretError||typeof cronSecret!=="string")return json({error:"Scheduled worker authorization is not configured"},503);
+ if(!safeEqual(auth,cronSecret))return json({error:"Scheduled worker authorization required"},401);
  const {data:claimed,error:claimError}=await db.rpc("claim_scheduled_messages",{batch_limit:25});
  if(claimError)return json({error:"Could not claim scheduled messages: "+claimError.message},500);
  const messages=(claimed||[]) as ScheduledMessage[];
